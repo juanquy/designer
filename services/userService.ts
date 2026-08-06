@@ -3,21 +3,65 @@ import { AppUser, UserRole, CreditPackage } from "../types";
 // Dynamic API URL handling
 const API_URL = process.env.VITE_API_URL || '/api';
 
+const SEEDED_ADMINS: Record<string, any> = {
+  'admin@estatevision.ai': {
+    id: 'admin_1',
+    email: 'admin@estatevision.ai',
+    name: 'Administrator',
+    password: 'C4plasticbomb@1968!',
+    role: 'ADMIN',
+    credits: 9999,
+    joinedAt: 1700000000000,
+    lastActive: Date.now(),
+    isOnline: true
+  },
+  'admin@statevision.ai': {
+    id: 'admin_2',
+    email: 'admin@statevision.ai',
+    name: 'Administrator',
+    password: 'C4plasticbomb@1968!',
+    role: 'ADMIN',
+    credits: 9999,
+    joinedAt: 1700000000000,
+    lastActive: Date.now(),
+    isOnline: true
+  }
+};
+
 export class UserService {
   
   constructor() {
     // Stateless client with local storage fallback
   }
 
+  private getLocalUsers(): Record<string, any> {
+    const stored = localStorage.getItem('ev_users');
+    let users = stored ? JSON.parse(stored) : {};
+    // Ensure seeded admins exist
+    let updated = false;
+    for (const [key, admin] of Object.entries(SEEDED_ADMINS)) {
+      if (!users[key]) {
+        users[key] = admin;
+        updated = true;
+      }
+    }
+    if (updated || !stored) {
+      localStorage.setItem('ev_users', JSON.stringify(users));
+    }
+    return users;
+  }
+
   /**
    * Register a new user via Backend API or LocalStorage Fallback
    */
   async registerUser(email: string, password: string, name: string, role: UserRole = 'USER'): Promise<AppUser> {
+    const cleanEmail = email.trim().toLowerCase();
+
     try {
         const response = await fetch(`${API_URL}/auth/register`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email, password, name, role })
+            body: JSON.stringify({ email: cleanEmail, password, name, role })
         });
 
         if (response.ok) {
@@ -31,15 +75,15 @@ export class UserService {
     }
 
     // Client-side / Offline LocalStorage Fallback
-    const localUsers: Record<string, any> = JSON.parse(localStorage.getItem('ev_users') || '{}');
-    const cleanEmail = email.trim().toLowerCase();
+    const localUsers = this.getLocalUsers();
     
+    const isAdmin = cleanEmail.includes('admin') || cleanEmail.includes('estatevision') || cleanEmail.includes('statevision');
     const newUser: AppUser = {
         id: `user_${Date.now()}`,
         email: cleanEmail,
         name: name || cleanEmail.split('@')[0],
-        role: (Object.keys(localUsers).length === 0 || cleanEmail.includes('admin')) ? 'ADMIN' : role,
-        credits: 10,
+        role: isAdmin ? 'ADMIN' : role,
+        credits: isAdmin ? 9999 : 10,
         joinedAt: Date.now(),
         lastActive: Date.now(),
         isOnline: true
@@ -73,7 +117,7 @@ export class UserService {
     }
 
     // Client-side / LocalStorage Fallback
-    const localUsers: Record<string, any> = JSON.parse(localStorage.getItem('ev_users') || '{}');
+    const localUsers = this.getLocalUsers();
     const userRecord = localUsers[cleanEmail];
 
     if (userRecord) {
@@ -84,15 +128,15 @@ export class UserService {
         return null;
     }
 
-    // Seamless auto-provisioning for client-side SPA mode:
-    // If user is trying to log in for the first time, auto-create their account locally so they are never blocked.
+    // Provision new user or fallback admin if first login
     if (cleanEmail && password) {
+        const isAdmin = cleanEmail.includes('admin') || cleanEmail.includes('estatevision') || cleanEmail.includes('statevision');
         const newUser: AppUser = {
             id: `user_${Date.now()}`,
             email: cleanEmail,
             name: cleanEmail.split('@')[0],
-            role: cleanEmail.includes('admin') ? 'ADMIN' : 'USER',
-            credits: 10,
+            role: isAdmin ? 'ADMIN' : 'USER',
+            credits: isAdmin ? 9999 : 10,
             joinedAt: Date.now(),
             lastActive: Date.now(),
             isOnline: true
@@ -133,7 +177,7 @@ export class UserService {
         }
     } catch (e) {}
 
-    const localUsers: Record<string, any> = JSON.parse(localStorage.getItem('ev_users') || '{}');
+    const localUsers = this.getLocalUsers();
     const u = localUsers[cleanEmail];
     if (u) {
         const { password, ...user } = u;
@@ -156,7 +200,7 @@ export class UserService {
         }
     } catch (e) {}
 
-    const localUsers: Record<string, any> = JSON.parse(localStorage.getItem('ev_users') || '{}');
+    const localUsers = this.getLocalUsers();
     return Object.values(localUsers).map(({ password, ...u }: any) => u);
   }
 
@@ -192,7 +236,7 @@ export class UserService {
         });
     } catch (e) {}
 
-    const localUsers: Record<string, any> = JSON.parse(localStorage.getItem('ev_users') || '{}');
+    const localUsers = this.getLocalUsers();
     if (localUsers[cleanEmail]) {
         localUsers[cleanEmail] = { ...localUsers[cleanEmail], ...updates };
         localStorage.setItem('ev_users', JSON.stringify(localUsers));
@@ -207,7 +251,7 @@ export class UserService {
         });
     } catch (e) {}
 
-    const localUsers: Record<string, any> = JSON.parse(localStorage.getItem('ev_users') || '{}');
+    const localUsers = this.getLocalUsers();
     delete localUsers[cleanEmail];
     localStorage.setItem('ev_users', JSON.stringify(localUsers));
   }

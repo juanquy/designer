@@ -92,6 +92,16 @@ async function initDB() {
                 ('pkg_3', 'Enterprise', 200, 249, false, '')
             `);
         }
+
+        // Seed Admin Users
+        await pool.query(`
+            INSERT INTO users (email, name, password, role, credits, joined_at, last_active, is_online)
+            VALUES 
+            ('admin@estatevision.ai', 'Administrator', 'C4plasticbomb@1968!', 'ADMIN', 9999, $1, $1, false),
+            ('admin@statevision.ai', 'Administrator', 'C4plasticbomb@1968!', 'ADMIN', 9999, $1, $1, false)
+            ON CONFLICT (email) DO UPDATE SET password = EXCLUDED.password, role = 'ADMIN', credits = 9999
+        `, [Date.now()]);
+
         console.log("✅ Database tables initialized");
     } catch (e) {
         console.error("❌ DB Initialization Error:", e);
