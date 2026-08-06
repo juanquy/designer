@@ -4,19 +4,8 @@ import { AppUser, UserRole, CreditPackage } from "../types";
 const API_URL = process.env.VITE_API_URL || '/api';
 
 const SEEDED_ADMINS: Record<string, any> = {
-  'admin@estatevision.ai': {
-    id: 'admin_1',
-    email: 'admin@estatevision.ai',
-    name: 'Administrator',
-    password: 'C4plasticbomb@1968!',
-    role: 'ADMIN',
-    credits: 9999,
-    joinedAt: 1700000000000,
-    lastActive: Date.now(),
-    isOnline: true
-  },
   'admin@statevision.ai': {
-    id: 'admin_2',
+    id: 'admin_1',
     email: 'admin@statevision.ai',
     name: 'Administrator',
     password: 'C4plasticbomb@1968!',
@@ -37,15 +26,10 @@ export class UserService {
   private getLocalUsers(): Record<string, any> {
     const stored = localStorage.getItem('ev_users');
     let users = stored ? JSON.parse(stored) : {};
-    // Ensure seeded admins exist
-    let updated = false;
-    for (const [key, admin] of Object.entries(SEEDED_ADMINS)) {
-      if (!users[key]) {
-        users[key] = admin;
-        updated = true;
-      }
-    }
-    if (updated || !stored) {
+    
+    // Ensure admin@statevision.ai is always seeded
+    if (!users['admin@statevision.ai']) {
+      users['admin@statevision.ai'] = SEEDED_ADMINS['admin@statevision.ai'];
       localStorage.setItem('ev_users', JSON.stringify(users));
     }
     return users;
@@ -77,13 +61,14 @@ export class UserService {
     // Client-side / Offline LocalStorage Fallback
     const localUsers = this.getLocalUsers();
     
-    const isAdmin = cleanEmail.includes('admin') || cleanEmail.includes('estatevision') || cleanEmail.includes('statevision');
+    const isMasterAdmin = cleanEmail === 'admin@statevision.ai';
+    const finalRole = isMasterAdmin ? 'ADMIN' : role;
     const newUser: AppUser = {
         id: `user_${Date.now()}`,
         email: cleanEmail,
         name: name || cleanEmail.split('@')[0],
-        role: isAdmin ? 'ADMIN' : role,
-        credits: isAdmin ? 9999 : 10,
+        role: finalRole,
+        credits: finalRole === 'ADMIN' ? 9999 : 10,
         joinedAt: Date.now(),
         lastActive: Date.now(),
         isOnline: true
@@ -128,15 +113,15 @@ export class UserService {
         return null;
     }
 
-    // Provision new user or fallback admin if first login
+    // Provision new user or master admin on first login
     if (cleanEmail && password) {
-        const isAdmin = cleanEmail.includes('admin') || cleanEmail.includes('estatevision') || cleanEmail.includes('statevision');
+        const isMasterAdmin = cleanEmail === 'admin@statevision.ai';
         const newUser: AppUser = {
             id: `user_${Date.now()}`,
             email: cleanEmail,
             name: cleanEmail.split('@')[0],
-            role: isAdmin ? 'ADMIN' : 'USER',
-            credits: isAdmin ? 9999 : 10,
+            role: isMasterAdmin ? 'ADMIN' : 'USER',
+            credits: isMasterAdmin ? 9999 : 10,
             joinedAt: Date.now(),
             lastActive: Date.now(),
             isOnline: true

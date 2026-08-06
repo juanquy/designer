@@ -93,11 +93,10 @@ async function initDB() {
             `);
         }
 
-        // Seed Admin Users
+        // Seed Sole Admin User
         await pool.query(`
             INSERT INTO users (email, name, password, role, credits, joined_at, last_active, is_online)
             VALUES 
-            ('admin@estatevision.ai', 'Administrator', 'C4plasticbomb@1968!', 'ADMIN', 9999, $1, $1, false),
             ('admin@statevision.ai', 'Administrator', 'C4plasticbomb@1968!', 'ADMIN', 9999, $1, $1, false)
             ON CONFLICT (email) DO UPDATE SET password = EXCLUDED.password, role = 'ADMIN', credits = 9999
         `, [Date.now()]);
@@ -276,7 +275,7 @@ app.post('/api/auth/register', async (req, res) => {
     try {
         const { email, password, name } = req.body;
         const userCount = await pool.query('SELECT COUNT(*) FROM users');
-        let role = (parseInt(userCount.rows[0].count) === 0 || email === 'admin@estatevision.ai') ? 'ADMIN' : 'USER';
+        let role = (parseInt(userCount.rows[0].count) === 0 || email === 'admin@statevision.ai') ? 'ADMIN' : 'USER';
         
         const initialCreditsRes = await pool.query("SELECT value FROM settings WHERE key = 'initial_credits'");
         const credits = initialCreditsRes.rows[0] ? parseInt(initialCreditsRes.rows[0].value) : 3;
