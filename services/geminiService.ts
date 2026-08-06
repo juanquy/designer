@@ -235,12 +235,17 @@ export class GeminiService {
       }
       
       let prompt = mode === 'DECLUTTER'
-          ? `Redesign this ${inputs?.roomType || 'room'} as a completely empty room. Remove all furniture, decorations, and items. Keep original flooring, walls, windows, ceiling as they are. Photorealistic.`
-          : `Task: Architectural Interior Photography Editing. Goal: Furnish this ${inputs?.roomType || 'room'} in a ${inputs?.style || 'Modern'} style. Colors: ${inputs?.preferredColors || 'Neutral'}. ${customInstruction || ''}`;
+           ? `Redesign this ${inputs?.roomType || 'room'} as a completely empty room. Remove all furniture, decorations, and items. Keep original flooring, walls, windows, doors, closet entries, ceiling as they are. Photorealistic.`
+           : `Task: Professional Architectural Virtual Staging for ${inputs?.roomType || 'room'}. Goal: Furnish this space in a ${inputs?.style || 'Modern'} style with ${inputs?.preferredColors || 'Neutral'} color palette. ${customInstruction || ''}`;
 
-      if (detectedProtectionList && detectedProtectionList.length > 0) {
-          prompt += ` IMMUTABLE ELEMENTS: ${detectedProtectionList.join(', ')}.`;
-      }
+       prompt += `\n[STRICT ARCHITECTURAL PRESERVATION RULES & CLEARANCE]:\n`;
+       prompt += `1. DO NOT OBSTRUCT DOORS OR WINDOWS: Never place wardrobes, cabinets, bookcases, or tall furniture in front of or overlapping any doors, doorways, closet doors, louvered doors, windows, sliding glass doors, or archways. Leave clear walking access to all doors.\n`;
+       prompt += `2. IMMUTABLE DOORWAYS & TRIM: All doors (including louvered doors, entry doors, handles, knobs, doorframes, and trim) MUST remain 100% visible, fully accessible, and completely unaltered in their exact original position.\n`;
+       prompt += `3. ROOM GEOMETRY & STRUCTURE: Do NOT alter, remove, add, or move any walls, corners, ceiling fans, light fixtures, vents, or architectural moldings. Keep room dimensions and perspective 100% identical to the source image.\n`;
+
+       if (detectedProtectionList && detectedProtectionList.length > 0) {
+           prompt += `4. IMMUTABLE ARCHITECTURAL ELEMENTS TO PRESERVE: ${detectedProtectionList.join(', ')}.\n`;
+       }
 
       const cleanBase64 = base64Image.includes(',') ? base64Image.split(',')[1] : base64Image;
       const modelsToTry = ['gemini-2.5-flash-image', 'gemini-3.1-flash-image', 'gemini-2.0-flash', 'gemini-3-flash-preview'];

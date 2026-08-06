@@ -348,7 +348,7 @@ export const App: React.FC = () => {
             const negativeToUse = overrides?.negativePrompt || targetImage.negativePrompt;
             const detectedProtectionList = layersToUse.filter(l => 
                 l.category === 'STRUCTURE' && 
-                ['door', 'window', 'entry', 'arch', 'fireplace', 'stair', 'sliding', 'exit', 'way', 'passage', 'frame', 'hall'].some(k => l.name.toLowerCase().includes(k))
+                ['door', 'window', 'entry', 'arch', 'fireplace', 'stair', 'sliding', 'exit', 'way', 'passage', 'frame', 'hall', 'closet', 'louver', 'doorway', 'vent', 'socket'].some(k => l.name.toLowerCase().includes(k))
             ).map(l => l.name);
             const stagedBase64 = await geminiService.stageRoom(targetImage.originalBase64, detectedProtectionList, targetImage.userInputs, false, mode, undefined, referenceBase64, designDna, layersToUse, strategyToUse, kitToUse, instructionToUse, negativeToUse);
             const newDna = await geminiService.extractStyleDNA(stagedBase64);
