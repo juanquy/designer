@@ -45,6 +45,50 @@ export class GeminiService {
       });
   }
 
+  // --- PROMPT COMPILER ---
+  public buildLayerPrompt(layers: DesignLayer[], roomType: string): { customInstruction: string; referenceImages: string[] } {
+      const referenceImages: string[] = [];
+      const structurePrompts: string[] = [];
+      const assetPrompts: string[] = [];
+
+      layers.forEach((l) => {
+          if (l.isVisible === false) return;
+          const attr = l.attributes || {};
+          
+          if (attr.referenceImage) {
+              referenceImages.push(attr.referenceImage);
+          }
+
+          if (l.category === 'STRUCTURE') {
+              let detail = `${l.name}: `;
+              if (attr.materialType) detail += `Material: ${attr.materialType}. `;
+              if (attr.brand || attr.colorName) detail += `Color/Brand: ${attr.brand || ''} ${attr.colorName || ''}. `;
+              if (attr.colorHex) detail += `Hex Color: ${attr.colorHex}. `;
+              if (attr.finish) detail += `Finish: ${attr.finish}. `;
+              structurePrompts.push(detail.trim());
+          } else {
+              let detail = `${l.name} (${attr.objectType || l.prompt || 'Furniture'})`;
+              if (l.box) {
+                  detail += ` positioned at bounding region x:${Math.round(l.box.x*100)}%, y:${Math.round(l.box.y*100)}%, w:${Math.round(l.box.width*100)}%, h:${Math.round(l.box.height*100)}%`;
+              }
+              if (attr.referenceImage) {
+                  detail += ` (cloning style & texture from attached reference photo)`;
+              }
+              assetPrompts.push(detail);
+          }
+      });
+
+      let customInstruction = `Task: High-End Architectural Virtual Staging & Interior Editing for ${roomType}.\n`;
+      if (structurePrompts.length > 0) {
+          customInstruction += `[ROOM MATERIALS & SURFACES]:\n- ${structurePrompts.join('\n- ')}\n`;
+      }
+      if (assetPrompts.length > 0) {
+          customInstruction += `[FURNITURE & ASSETS DEPLOYMENT]:\n- ${assetPrompts.join('\n- ')}\n`;
+      }
+
+      return { customInstruction, referenceImages };
+  }
+
   // --- METHODS ---
   async analyzeSceneStructure(base64Image: string): Promise<{ analysis: RoomAnalysis, layers: DesignLayer[] }> {
       if (USE_BACKEND) {
@@ -115,15 +159,17 @@ export class GeminiService {
   }
 
   async renderFullScene(base64Image: string, layers: DesignLayer[], roomType: string, referenceImage?: string, maskImage?: string): Promise<string> {
+      const { customInstruction, referenceImages } = this.buildLayerPrompt(layers, roomType);
+      const mainRef = referenceImage || (referenceImages.length > 0 ? referenceImages[0] : undefined);
+
       if (USE_BACKEND) {
           const thumb = await this.createThumbnail(base64Image, 1280);
-          let refThumb = referenceImage;
-          if (refThumb) refThumb = await this.createThumbnail(refThumb, 1280);
+          let refThumb = mainRef ? await this.createThumbnail(mainRef, 1280) : undefined;
 
           const response = await fetch(`${API_URL}/render-scene`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ base64Image: thumb, layers, roomType, referenceImage: refThumb, maskImage })
+              body: JSON.stringify({ base64Image: thumb, layers, roomType, referenceImage: refThumb, maskImage, customInstruction })
           });
           
           if (response.ok) {
@@ -131,7 +177,7 @@ export class GeminiService {
               if (data.resultBase64) return data.resultBase64;
           }
       }
-      return this.stageRoom(base64Image, [], { roomType, style: 'Modern', preferredColors: 'Neutral', updateAppliances: false, enhanceQuality: true, removeFurniture: false, lightingBrightness: '100%', lightingWarmth: 'Natural', addVirtualLighting: false, stagingFocus: 'FULL' }, false, 'STAGING', null, referenceImage);
+      return this.stageRoom(base64Image, [], { roomType, style: 'Modern', preferredColors: 'Neutral', updateAppliances: false, enhanceQuality: true, removeFurniture: false, lightingBrightness: '100%', lightingWarmth: 'Natural', addVirtualLighting: false, stagingFocus: 'FULL' }, false, 'STAGING', null, mainRef, undefined, layers, undefined, undefined, customInstruction);
   }
 
   async stageRoom(base64Image: string, detectedProtectionList: string[], inputs: UserInputs, isVariation: boolean, mode: StagingMode, projectContext: any, referenceImage?: string, designDna?: string, layers?: DesignLayer[], layoutStrategy?: string, furnitureKit?: string, customInstruction?: string, negativePrompt?: string): Promise<string> {

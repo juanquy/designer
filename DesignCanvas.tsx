@@ -1,10 +1,12 @@
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { 
-    ArrowLeftOnRectangleIcon, CursorArrowRippleIcon, RectangleGroupIcon, PencilSquareIcon, 
-    AdjustmentsHorizontalIcon, BuildingOfficeIcon, CubeIcon, TrashIcon, 
+    ArrowLeftOnRectangleIcon, CursorArrowRippleIcon, PencilSquareIcon, 
+    BuildingOfficeIcon, CubeIcon, TrashIcon, 
     SparklesIcon, HandRaisedIcon, LockClosedIcon, LockOpenIcon, EyeIcon, EyeSlashIcon,
-    SwatchIcon, PaintBrushIcon, ChevronDownIcon, ChevronRightIcon, PlusIcon,
-    ArrowPathIcon, PhotoIcon, ScissorsIcon
+    PaintBrushIcon, ChevronDownIcon, ChevronRightIcon, PlusIcon,
+    ArrowPathIcon, PhotoIcon, AdjustmentsHorizontalIcon,
+    ArrowUturnLeftIcon, ArrowUturnRightIcon, MagnifyingGlassPlusIcon, MagnifyingGlassMinusIcon,
+    SwatchIcon, RectangleGroupIcon as LayersTabIcon, WrenchScrewdriverIcon, SparklesIcon as AIPropsIcon
 } from '@heroicons/react/24/outline';
 import { StagedImage, DesignLayer, DesignTool, LayerAttributes } from './types';
 import { geminiService } from './services/geminiService';
@@ -19,23 +21,39 @@ interface DesignCanvasProps {
     onDeductCredits: (amount: number) => Promise<void>;
 }
 
-// --- CONSTANTS ---
 const HANDLE_SIZE = 10;
-const MIN_BOX_SIZE = 0.02; 
 
-const MATERIALS = [
-    { label: 'Paint', value: 'Paint' },
-    { label: 'Wallpaper', value: 'Wallpaper' },
-    { label: 'Brick', value: 'Exposed Brick' },
-    { label: 'Wood Paneling', value: 'Wood Paneling' },
-    { label: 'Concrete', value: 'Polished Concrete' },
-    { label: 'Tile', value: 'Ceramic Tile' }
+const PAINT_BRANDS = [
+    { name: 'Sherwin-Williams', colors: [
+        { label: 'Naval', hex: '#1c2836' },
+        { label: 'Alabaster', hex: '#f0ebe1' },
+        { label: 'Repose Gray', hex: '#ccc8c0' },
+        { label: 'Sea Salt', hex: '#c0c9c0' }
+    ]},
+    { name: 'Benjamin Moore', colors: [
+        { label: 'Hale Navy', hex: '#263442' },
+        { label: 'Simply White', hex: '#f6f5ee' },
+        { label: 'Revere Pewter', hex: '#c5bfb4' },
+        { label: 'Caliente', hex: '#9e2a2b' }
+    ]}
 ];
 
+const MATERIAL_PRESETS = [
+    { label: 'Paint', value: 'Paint' },
+    { label: 'Wallpaper', value: 'Wallpaper' },
+    { label: 'Exposed Brick', value: 'Exposed Brick' },
+    { label: 'Wood Paneling', value: 'Wood Paneling' },
+    { label: 'Polished Concrete', value: 'Polished Concrete' },
+    { label: 'Ceramic Tile', value: 'Ceramic Tile' },
+    { label: 'Marble', value: 'Carrara Marble' },
+    { label: 'Venetian Plaster', value: 'Venetian Plaster' }
+];
+
+const FINISHES = ['Matte', 'Satin', 'Semi-Gloss', 'High Gloss', 'Textured', 'Metallic'];
+
 const FURNITURE_TYPES = [
-    'Sofa', 'Armchair', 'Coffee Table', 'Rug', 'Lamp', 'Plant', 'Dining Table', 'Bed', 'Nightstand', 
-    'Art Piece', 'Mirror', 'Bookshelf', 'Cabinet', 'TV Stand', 'Ceiling Fan', 'Chandelier', 
-    'Curtains', 'Blinds', 'Kitchen Island', 'Bar Stool', 'Desk', 'Office Chair'
+    'Sofa', 'Armchair', 'Coffee Table', 'Area Rug', 'Floor Lamp', 'Indoor Plant', 'Dining Table', 'Bed', 'Nightstand', 
+    'Wall Art', 'Mirror', 'Bookshelf', 'Credenza', 'TV Stand', 'Chandelier', 'Curtains', 'Office Desk'
 ];
 
 interface HistoryState {
@@ -44,6 +62,7 @@ interface HistoryState {
 }
 
 type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+type InspectorTab = 'LAYERS' | 'MATERIALS' | 'AI_PROPS';
 
 export const DesignCanvas: React.FC<DesignCanvasProps> = ({ image, userCredits, onUpdateLayers, onUpdateImage, onClose, onNotify, onDeductCredits }) => {
     const containerRef = useRef<HTMLDivElement>(null);
@@ -53,25 +72,27 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({ image, userCredits, 
     const currentSrc = image.stagedUrl || image.originalBase64 || image.originalUrl;
 
     const [activeTool, setActiveTool] = useState<DesignTool>('SELECT');
+    const [inspectorTab, setInspectorTab] = useState<InspectorTab>('LAYERS');
     const [expandedGroups, setExpandedGroups] = useState({ structure: true, assets: true });
-    
-    // Initialize layers
+    const [snapToGrid, setSnapToGrid] = useState(false);
+
+    // Initialize layers with opacity and attributes
     const [layers, setLayers] = useState<DesignLayer[]>((image.layers || []).map(l => ({
         ...l,
         isVisible: l.isVisible !== undefined ? l.isVisible : true,
         isLocked: l.isLocked !== undefined ? l.isLocked : false,
-        attributes: l.attributes || {} 
+        attributes: l.attributes || { opacity: 100 }
     })));
-    
+
     const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null);
     const [isProcessing, setIsProcessing] = useState(false);
     const [showStructure, setShowStructure] = useState(true);
-    
+
     // Viewport
     const [scale, setScale] = useState(1);
     const [offset, setOffset] = useState({ x: 0, y: 0 });
     const [isPanning, setIsPanning] = useState(false);
-    
+
     // History
     const [history, setHistory] = useState<HistoryState[]>([{ layers: layers, imageBase64: currentSrc }]);
     const [historyIndex, setHistoryIndex] = useState(0);
@@ -82,20 +103,19 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({ image, userCredits, 
     const [isDragging, setIsDragging] = useState(false);
     const [startPos, setStartPos] = useState({ x: 0, y: 0 }); 
     const [currentBox, setCurrentBox] = useState<{x:number, y:number, w:number, h:number} | null>(null); 
-    
+
     // Edit State
     const [resizingHandle, setResizingHandle] = useState<{ layerId: string, handle: ResizeHandle } | null>(null);
     const [draggingVertex, setDraggingVertex] = useState<{ layerId: string, pointIndex: number } | null>(null);
     const [hoverCursor, setHoverCursor] = useState('default');
-    const [hoverEdge, setHoverEdge] = useState<{ layerId: string, index: number } | null>(null); // For adding points
+    const [hoverEdge, setHoverEdge] = useState<{ layerId: string, index: number } | null>(null);
 
-    // --- COORDINATE SYSTEM ---
+    // Coordinate system
     const screenToImage = (sx: number, sy: number) => ({
         x: (sx - offset.x) / scale,
         y: (sy - offset.y) / scale
     });
 
-    // --- GEOMETRY HELPERS ---
     const getLayerResizeHandles = (layer: DesignLayer, imgW: number, imgH: number) => {
         if (!layer.box) return [];
         const x = layer.box.x * imgW;
@@ -145,7 +165,6 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({ image, userCredits, 
         return inside;
     };
 
-    // --- VIEWPORT ---
     const calculateViewport = (img: HTMLImageElement) => {
         if (!containerRef.current) return;
         const cw = containerRef.current.clientWidth;
@@ -163,14 +182,13 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({ image, userCredits, 
         const img = new Image();
         img.src = currentSrc;
         
-        // CRITICAL FIX: Handle cached images that might load instantly
         const onLoad = () => {
              imgRef.current = img;
              if (containerRef.current && canvasRef.current) {
                  canvasRef.current.width = containerRef.current.clientWidth;
                  canvasRef.current.height = containerRef.current.clientHeight;
                  calculateViewport(img);
-                 renderCanvas(); // Force initial render
+                 renderCanvas();
             }
         };
 
@@ -187,10 +205,32 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({ image, userCredits, 
                 calculateViewport(imgRef.current);
             }
         };
+
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.code === 'Space') setIsSpacePressed(true);
+            if (e.key === 'v' || e.key === 'V') setActiveTool('SELECT');
+            if (e.key === 'w' || e.key === 'W') setActiveTool('MAGIC_WAND');
+            if (e.key === 'b' || e.key === 'B') setActiveTool('DRAW_BOX');
+            if (e.key === 'p' || e.key === 'P') setActiveTool('POLYGON');
+            if (e.key === 'h' || e.key === 'H') setActiveTool('PAN');
+            if (e.key === 'Delete' || e.key === 'Backspace') handleDeleteObject();
+            if (e.code === 'Escape') setSelectedLayerId(null);
+            if (e.ctrlKey && e.key === 'z') handleUndo();
+            if (e.ctrlKey && e.key === 'y') handleRedo();
+        };
+
+        const handleKeyUp = (e: KeyboardEvent) => {
+            if (e.code === 'Space') setIsSpacePressed(false);
+        };
+
         window.addEventListener('resize', handleResize);
-        window.addEventListener('keydown', (e) => { if(e.code === 'Space') setIsSpacePressed(true); });
-        window.addEventListener('keyup', (e) => { if(e.code === 'Space') setIsSpacePressed(false); });
-        return () => window.removeEventListener('resize', handleResize);
+        window.addEventListener('keydown', handleKeyDown);
+        window.addEventListener('keyup', handleKeyUp);
+        return () => {
+            window.removeEventListener('resize', handleResize);
+            window.removeEventListener('keydown', handleKeyDown);
+            window.removeEventListener('keyup', handleKeyUp);
+        };
     }, []); 
 
     useEffect(() => { onUpdateLayers(layers); }, [layers]); 
@@ -203,7 +243,25 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({ image, userCredits, 
         setHistoryIndex(newHistory.length - 1);
     };
 
-    // --- RENDERER ---
+    const handleUndo = () => {
+        if (historyIndex > 0) {
+            const prev = history[historyIndex - 1];
+            setLayers(prev.layers);
+            setHistoryIndex(historyIndex - 1);
+            onNotify("Undo action", 'INFO');
+        }
+    };
+
+    const handleRedo = () => {
+        if (historyIndex < history.length - 1) {
+            const next = history[historyIndex + 1];
+            setLayers(next.layers);
+            setHistoryIndex(historyIndex + 1);
+            onNotify("Redo action", 'INFO');
+        }
+    };
+
+    // Canvas Render Loop
     const renderCanvas = () => {
         const canvas = canvasRef.current;
         const ctx = canvas?.getContext('2d');
@@ -251,7 +309,8 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({ image, userCredits, 
                     ctx.fillStyle = 'white';
                     ctx.shadowColor = 'black';
                     ctx.shadowBlur = 4;
-                    ctx.fillText(layer.name, screenX + 5, screenY - 5);
+                    const dimLabel = `${Math.round(w)}px × ${Math.round(h)}px`;
+                    ctx.fillText(`${layer.name} (${dimLabel})`, screenX + 5, screenY - 5);
                     ctx.restore();
                 }
 
@@ -286,22 +345,11 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({ image, userCredits, 
                         ctx.fill();
                     });
                 }
-                
-                if (activeTool === 'POLYGON' && isSelected && hoverEdge && hoverEdge.layerId === layer.id) {
-                     const p1 = layer.points[hoverEdge.index];
-                     const p2 = layer.points[(hoverEdge.index + 1) % layer.points.length];
-                     ctx.beginPath();
-                     ctx.moveTo(p1.x * img.width, p1.y * img.height);
-                     ctx.lineTo(p2.x * img.width, p2.y * img.height);
-                     ctx.strokeStyle = 'white';
-                     ctx.lineWidth = lineWidth * 2;
-                     ctx.stroke();
-                }
             }
         });
 
         if (currentBox) {
-            ctx.strokeStyle = '#f59e0b';
+            ctx.strokeStyle = '#6366f1';
             ctx.lineWidth = 2 / scale;
             ctx.setLineDash([5 / scale, 3 / scale]);
             ctx.strokeRect(currentBox.x, currentBox.y, currentBox.w, currentBox.h);
@@ -310,7 +358,6 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({ image, userCredits, 
 
     useEffect(() => { renderCanvas(); }, [layers, selectedLayerId, showStructure, scale, offset, currentBox, hoverEdge]);
 
-    // --- PHASE 1: GENERATE MASK (VISUAL PIPELINE) ---
     const generateMask = (): string | null => {
         if (!imgRef.current) return null;
         const img = imgRef.current;
@@ -320,11 +367,8 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({ image, userCredits, 
         const ctx = canvas.getContext('2d');
         if (!ctx) return null;
 
-        // 1. Black Background (Keep)
         ctx.fillStyle = '#000000';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-        // 2. White Shapes (Edit)
         ctx.fillStyle = '#FFFFFF';
         
         layers.forEach(layer => {
@@ -355,13 +399,12 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({ image, userCredits, 
         return canvas.toDataURL('image/png');
     };
 
-    // --- MOUSE HANDLERS ---
     const getMousePos = (e: React.MouseEvent | React.WheelEvent) => {
         if (!canvasRef.current) return { x: 0, y: 0, domX: 0, domY: 0 };
         const rect = canvasRef.current.getBoundingClientRect();
         const domX = e.clientX - rect.left;
         const domY = e.clientY - rect.top;
-        const { x, y } = screenToImage(domX, domY); // Image Pixels
+        const { x, y } = screenToImage(domX, domY);
         return { x, y, domX, domY };
     };
 
@@ -373,33 +416,30 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({ image, userCredits, 
 
         setStartPos({ x: domX, y: domY });
 
-        // --- PHASE 2: MAGIC WAND ---
         if (activeTool === 'MAGIC_WAND') {
             setIsProcessing(true);
             try {
-                // Pass raw pixel coordinates to service, which calls Python
                 const result = await geminiService.segmentElement(currentSrc, x, y);
-                
                 if (result.points && result.points.length > 2) {
                     const newLayer: DesignLayer = {
                         id: `mask-${Date.now()}`,
                         type: 'POLYGON',
-                        category: 'ASSET', // Default to asset, user can change
+                        category: 'ASSET',
                         depthZone: 'FOREGROUND',
-                        name: 'New Segment',
-                        prompt: 'New Object',
+                        name: 'AI Segment',
+                        prompt: 'Detected Object',
                         role: 'GENERATE',
                         status: 'DRAFT',
                         isVisible: true,
                         isLocked: false,
-                        points: result.points, // Already normalized 0-1 from backend
-                        attributes: {}
+                        points: result.points,
+                        attributes: { opacity: 100 }
                     };
                     const newLayers = [...layers, newLayer];
                     setLayers(newLayers);
                     addToHistory(newLayers, history[historyIndex].imageBase64);
                     setSelectedLayerId(newLayer.id);
-                    setActiveTool('SELECT'); // Switch to select to edit details immediately
+                    setActiveTool('SELECT');
                     onNotify("Magic Wand: Object detected!", 'SUCCESS');
                 } else {
                     onNotify("Magic Wand: Could not find object boundary.", 'INFO');
@@ -422,37 +462,6 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({ image, userCredits, 
             setCurrentBox({ x, y, w: 0, h: 0 });
             setSelectedLayerId(null);
             return;
-        }
-
-        if (activeTool === 'POLYGON') {
-             if (selectedLayerId) {
-                const layer = layers.find(l => l.id === selectedLayerId);
-                if (layer && layer.points && !layer.isLocked) {
-                     const hs = (HANDLE_SIZE / scale) * 2;
-                     const vertexIdx = layer.points.findIndex(p => {
-                        const px = p.x * imgW;
-                        const py = p.y * imgH;
-                        return Math.abs(px - x) < hs && Math.abs(py - y) < hs;
-                     });
-                     
-                     if (vertexIdx !== -1) {
-                         setDraggingVertex({ layerId: layer.id, pointIndex: vertexIdx });
-                         setIsDragging(true);
-                         return;
-                     }
-
-                     if (hoverEdge && hoverEdge.layerId === layer.id) {
-                         const newPoints = [...layer.points];
-                         const newIndex = hoverEdge.index + 1;
-                         newPoints.splice(newIndex, 0, { x: x / imgW, y: y / imgH });
-                         const updated = { ...layer, points: newPoints };
-                         setLayers(layers.map(l => l.id === layer.id ? updated : l));
-                         setDraggingVertex({ layerId: layer.id, pointIndex: newIndex });
-                         setIsDragging(true);
-                         return;
-                     }
-                }
-             }
         }
 
         if (activeTool === 'SELECT' || activeTool === 'POLYGON') {
@@ -508,12 +517,9 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({ image, userCredits, 
 
         if (!isDragging && !isPanning && !isDrawing) {
             let cursor = 'default';
-            let edgeHover = null;
+            if (activeTool === 'MAGIC_WAND') cursor = 'crosshair';
+            if (activeTool === 'PAN' || isSpacePressed) cursor = 'grab';
 
-            if (activeTool === 'MAGIC_WAND') {
-                cursor = 'crosshair'; // Visual cue for wand
-            }
-            
             if (selectedLayerId) {
                 const layer = layers.find(l => l.id === selectedLayerId);
                 if (layer && !layer.isLocked) {
@@ -521,49 +527,12 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({ image, userCredits, 
                         const handles = getLayerResizeHandles(layer, imgW, imgH);
                         const hs = (HANDLE_SIZE / scale) * 2;
                         const hit = handles.find(h => Math.abs(h.x - x) < hs && Math.abs(h.y - y) < hs);
-                        if (hit) {
-                            const cursorMap: Record<string, string> = { 'n': 'ns-resize', 's': 'ns-resize', 'e': 'ew-resize', 'w': 'ew-resize', 'nw': 'nwse-resize', 'se': 'nwse-resize', 'ne': 'nesw-resize', 'sw': 'nesw-resize' };
-                            cursor = cursorMap[hit.handle];
-                        } else if (isPointInBox(x, y, layer, imgW, imgH)) {
-                            cursor = 'move';
-                        }
-                    }
-                    if (layer.points && (activeTool === 'POLYGON' || activeTool === 'SELECT')) {
-                        const hs = (HANDLE_SIZE / scale) * 2;
-                        const onVertex = layer.points.some(p => Math.abs(p.x * imgW - x) < hs && Math.abs(p.y * imgH - y) < hs);
-                        if (onVertex) cursor = 'pointer';
-                        else if (isPointInPolygon(x, y, layer, imgW, imgH)) cursor = 'move';
-
-                        if (activeTool === 'POLYGON' && !onVertex) {
-                            for(let i=0; i<layer.points.length; i++) {
-                                const p1 = layer.points[i];
-                                const p2 = layer.points[(i + 1) % layer.points.length];
-                                const v = { x: p1.x * imgW, y: p1.y * imgH };
-                                const w = { x: p2.x * imgW, y: p2.y * imgH };
-                                const distSq = distToSegmentSquared({x, y}, v, w);
-                                if (distSq < (5/scale)**2) { 
-                                    cursor = 'copy'; 
-                                    edgeHover = { layerId: layer.id, index: i };
-                                    break;
-                                }
-                            }
-                        }
+                        if (hit) cursor = 'pointer';
+                        else if (isPointInBox(x, y, layer, imgW, imgH)) cursor = 'move';
                     }
                 }
             }
-            
-            if (cursor === 'default' && activeTool === 'SELECT') {
-                 const hit = layers.slice().reverse().some(l => {
-                     if (!l.isVisible) return false;
-                     if (l.box) return isPointInBox(x, y, l, imgW, imgH);
-                     if (l.points) return isPointInPolygon(x, y, l, imgW, imgH);
-                     return false;
-                 });
-                 if (hit) cursor = 'pointer';
-            }
-            
             setHoverCursor(cursor);
-            setHoverEdge(edgeHover);
         }
 
         if (isPanning) {
@@ -641,7 +610,7 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({ image, userCredits, 
                     type: 'BOX_ADD',
                     category: 'ASSET',
                     depthZone: 'FOREGROUND',
-                    name: 'New Item',
+                    name: 'New Furniture',
                     prompt: 'New Furniture',
                     role: 'GENERATE',
                     status: 'DRAFT',
@@ -653,7 +622,7 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({ image, userCredits, 
                         width: currentBox.w / imgW, 
                         height: currentBox.h / imgH 
                     },
-                    attributes: {}
+                    attributes: { opacity: 100 }
                 };
                 const newLayers = [...layers, newLayer];
                 setLayers(newLayers);
@@ -678,7 +647,6 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({ image, userCredits, 
         setOffset({ x: newOffsetX, y: newOffsetY });
     };
 
-    // --- UTILS ---
     const updateLayerAttribute = (id: string, updates: Partial<LayerAttributes>) => {
         const newLayers = layers.map(l => l.id === id ? { ...l, attributes: { ...l.attributes, ...updates } } : l);
         setLayers(newLayers);
@@ -703,20 +671,19 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({ image, userCredits, 
             reader.onload = (evt) => {
                 const b64 = evt.target?.result as string;
                 updateLayerAttribute(selectedLayerId, { referenceImage: b64 });
-                onNotify("Reference image attached to layer.", 'SUCCESS');
+                onNotify("Reference photo match attached to layer.", 'SUCCESS');
             };
             reader.readAsDataURL(file);
         }
     };
     
-    // NEW: Auto-Detect Functionality
     const handleAutoDetect = async () => {
         setIsProcessing(true);
         try {
             const { layers: newLayers } = await geminiService.analyzeSceneStructure(image.originalBase64);
             setLayers(newLayers);
             onUpdateLayers(newLayers);
-            onNotify("Room detected!", 'SUCCESS');
+            onNotify("Room architecture detected!", 'SUCCESS');
         } catch(e: any) {
             onNotify("Detection failed: " + e.message, 'ERROR');
         } finally {
@@ -744,7 +711,7 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({ image, userCredits, 
                 const newLayers = layers.map(l => l.id === layer.id ? updated : l);
                 setLayers(newLayers);
                 addToHistory(newLayers, history[historyIndex].imageBase64);
-                onNotify("Converted to Polygon. Select 'Edit Points' tool to refine.", 'INFO');
+                onNotify("Converted to Perspective Polygon.", 'INFO');
                 setActiveTool('POLYGON');
             }
         }
@@ -758,15 +725,13 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({ image, userCredits, 
         try {
             await onDeductCredits(3);
             const currentBase64 = history[historyIndex].imageBase64;
-            
-            // Generate Visual Mask
             const maskImage = generateMask();
             
             const stagedBase64 = await geminiService.renderFullScene(
                 currentBase64, 
                 layers, 
                 image.userInputs.roomType, 
-                undefined, // global reference
+                undefined,
                 maskImage || undefined
             );
             
@@ -781,184 +746,304 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({ image, userCredits, 
         }
     };
 
-    // --- UI RENDER ---
     const selectedLayer = layers.find(l => l.id === selectedLayerId);
     
     const tools = [
-        { id: 'SELECT', icon: CursorArrowRippleIcon, label: 'Select' },
-        { id: 'MAGIC_WAND', icon: SparklesIcon, label: 'Magic Wand' },
-        { id: 'DRAW_BOX', icon: PlusIcon, label: 'Box Tool' },
-        { id: 'POLYGON', icon: PencilSquareIcon, label: 'Edit Points' },
-        { id: 'PAN', icon: HandRaisedIcon, label: 'Pan' },
+        { id: 'SELECT', icon: CursorArrowRippleIcon, label: 'Select (V)' },
+        { id: 'MAGIC_WAND', icon: SparklesIcon, label: 'Magic Wand (W)' },
+        { id: 'DRAW_BOX', icon: PlusIcon, label: '3D Box (B)' },
+        { id: 'POLYGON', icon: PencilSquareIcon, label: 'Pen Tool (P)' },
+        { id: 'PAN', icon: HandRaisedIcon, label: 'Hand (H)' },
     ];
 
     const structureLayers = layers.filter(l => l.category === 'STRUCTURE');
     const assetLayers = layers.filter(l => l.category === 'ASSET');
 
     return (
-        <div className="fixed inset-0 z-[200] flex bg-black/95 backdrop-blur-md text-white font-sans">
-            {/* TOOLBAR */}
-            <div className="w-24 bg-black border-r border-slate-800 flex flex-col items-center py-6 gap-4 z-10 shrink-0">
-                <button onClick={onClose} className="p-2 text-slate-400 hover:text-white transition-colors"><ArrowLeftOnRectangleIcon className="h-6 w-6" /></button>
-                <div className="w-12 h-px bg-slate-800 my-2"></div>
-                {tools.map(t => (
-                    <div key={t.id} className="flex flex-col items-center gap-1 w-full px-2">
-                        <button onClick={() => setActiveTool(t.id as any)} className={`p-3 rounded-xl transition-all w-full flex justify-center ${activeTool === t.id ? 'bg-indigo-600 text-white shadow-lg' : 'text-slate-500 hover:bg-slate-800'}`}><t.icon className="h-6 w-6"/></button>
-                        <span className="text-[10px] text-slate-500 font-bold text-center leading-tight uppercase">{t.label}</span>
+        <div className="fixed inset-0 z-[200] flex flex-col bg-slate-950 text-white font-sans overflow-hidden">
+            
+            {/* TOP CONTEXTUAL OPTIONS BAR (HUD) */}
+            <div className="h-14 bg-slate-900 border-b border-slate-800 flex items-center justify-between px-6 shrink-0 z-30 shadow-md">
+                <div className="flex items-center gap-6">
+                    <button onClick={onClose} className="flex items-center gap-2 text-slate-400 hover:text-white transition-colors text-xs font-bold uppercase tracking-wider">
+                        <ArrowLeftOnRectangleIcon className="h-5 w-5" /> Exit Studio
+                    </button>
+                    <div className="h-5 w-px bg-slate-800" />
+                    
+                    <div className="flex items-center gap-2">
+                        <button onClick={handleUndo} disabled={historyIndex === 0} className="p-1.5 rounded hover:bg-slate-800 disabled:opacity-30 text-slate-300">
+                            <ArrowUturnLeftIcon className="h-4 w-4" />
+                        </button>
+                        <button onClick={handleRedo} disabled={historyIndex === history.length - 1} className="p-1.5 rounded hover:bg-slate-800 disabled:opacity-30 text-slate-300">
+                            <ArrowUturnRightIcon className="h-4 w-4" />
+                        </button>
                     </div>
-                ))}
+
+                    <div className="h-5 w-px bg-slate-800" />
+
+                    {/* Active Tool Badge */}
+                    <div className="flex items-center gap-2 text-xs font-bold text-indigo-400 bg-indigo-500/10 border border-indigo-500/20 px-3 py-1 rounded-full uppercase">
+                        <AdjustmentsHorizontalIcon className="h-4 w-4" /> Tool: {activeTool}
+                    </div>
+                </div>
+
+                <div className="flex items-center gap-6">
+                    {/* Grid Snap & Structure Overlay */}
+                    <button onClick={() => setSnapToGrid(!snapToGrid)} className={`text-xs font-bold px-3 py-1 rounded-full border transition-all ${snapToGrid ? 'bg-indigo-600 border-indigo-500 text-white' : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-white'}`}>
+                        Grid Snap: {snapToGrid ? 'ON' : 'OFF'}
+                    </button>
+                    <button onClick={() => setShowStructure(!showStructure)} className={`text-xs font-bold px-3 py-1 rounded-full border transition-all flex items-center gap-1.5 ${showStructure ? 'bg-indigo-600 border-indigo-500 text-white' : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-white'}`}>
+                        {showStructure ? <EyeIcon className="h-3.5 w-3.5" /> : <EyeSlashIcon className="h-3.5 w-3.5" />} Structure Layer
+                    </button>
+
+                    <div className="h-5 w-px bg-slate-800" />
+
+                    {/* Zoom HUD */}
+                    <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 px-3 py-1 rounded-lg text-xs font-mono text-slate-300">
+                        <button onClick={() => setScale(s => Math.max(0.2, s - 0.15))}><MagnifyingGlassMinusIcon className="h-4 w-4 text-slate-400 hover:text-white" /></button>
+                        <span>{Math.round(scale * 100)}%</span>
+                        <button onClick={() => setScale(s => Math.min(4, s + 0.15))}><MagnifyingGlassPlusIcon className="h-4 w-4 text-slate-400 hover:text-white" /></button>
+                    </div>
+                </div>
             </div>
 
-            {/* CANVAS */}
-            <div ref={containerRef} className="flex-grow relative flex items-center justify-center bg-slate-950 overflow-hidden" style={{ cursor: hoverCursor }}>
-                 <canvas ref={canvasRef} onMouseDown={handleMouseDown} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onWheel={handleWheel} className="absolute inset-0 shadow-2xl" />
-                 {isProcessing && <div className="absolute inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center flex-col gap-4 pointer-events-none z-50">
-                     <ArrowPathIcon className="h-16 w-16 animate-spin text-indigo-500" />
-                     <p className="text-white font-bold text-2xl animate-pulse">Processing AI...</p>
-                 </div>}
-            </div>
+            <div className="flex-grow flex relative overflow-hidden">
 
-            {/* RIGHT SIDEBAR */}
-            <div className="w-96 bg-black border-l border-slate-800 flex flex-col h-full shrink-0 shadow-2xl z-20">
-                {/* LAYERS LIST (Top Half) */}
-                <div className="flex-grow overflow-y-auto p-4 space-y-4">
-                    {/* Structure Section */}
-                    <div>
-                        <div className="flex items-center justify-between mb-2 px-2">
-                            <h3 className="text-xs font-bold text-slate-500 uppercase flex items-center gap-2 cursor-pointer" onClick={() => setExpandedGroups(prev => ({...prev, structure: !prev.structure}))}>
-                                <BuildingOfficeIcon className="h-4 w-4"/> Room Structure {expandedGroups.structure ? <ChevronDownIcon className="h-3 w-3"/> : <ChevronRightIcon className="h-3 w-3"/>}
-                            </h3>
-                            <button onClick={() => setShowStructure(!showStructure)} className="text-slate-500 hover:text-white">{showStructure ? <EyeIcon className="h-4 w-4"/> : <EyeSlashIcon className="h-4 w-4"/>}</button>
+                {/* LEFT FLOATING PRO TOOL DOCK */}
+                <div className="w-16 bg-slate-900 border-r border-slate-800 flex flex-col items-center py-4 gap-3 z-20 shrink-0 shadow-xl">
+                    {tools.map(t => (
+                        <div key={t.id} className="relative group flex flex-col items-center w-full px-2">
+                            <button 
+                                onClick={() => setActiveTool(t.id as any)} 
+                                className={`p-3 rounded-xl transition-all w-full flex justify-center ${activeTool === t.id ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-900/50' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}
+                            >
+                                <t.icon className="h-5 w-5"/>
+                            </button>
+                            {/* Tooltip */}
+                            <div className="absolute left-16 top-2 bg-slate-900 text-white text-[11px] font-bold px-2.5 py-1 rounded-md border border-slate-700 shadow-xl opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-50">
+                                {t.label}
+                            </div>
                         </div>
-                        {expandedGroups.structure && (
-                            <div className="space-y-1">
-                                {structureLayers.map(l => (
-                                    <div key={l.id} onClick={() => setSelectedLayerId(l.id)} className={`flex items-center gap-3 p-2 rounded-lg cursor-pointer transition-all border ${selectedLayerId === l.id ? 'bg-indigo-600/20 border-indigo-500/50' : 'bg-slate-900 border-slate-800 hover:border-slate-600'}`}>
-                                        <BuildingOfficeIcon className={`h-4 w-4 ${selectedLayerId === l.id ? 'text-indigo-400' : 'text-slate-600'}`}/>
-                                        <span className={`text-sm flex-grow truncate ${selectedLayerId === l.id ? 'text-white font-bold' : 'text-slate-400'}`}>{l.name}</span>
-                                        <button onClick={(e) => { e.stopPropagation(); toggleLayerVisibility(l.id); }} className="text-slate-600 hover:text-white">{l.isVisible ? <EyeIcon className="h-3 w-3"/> : <EyeSlashIcon className="h-3 w-3"/>}</button>
-                                        <button onClick={(e) => { e.stopPropagation(); toggleLayerLock(l.id); }} className="text-slate-600 hover:text-white">{l.isLocked ? <LockClosedIcon className="h-3 w-3"/> : <LockOpenIcon className="h-3 w-3"/>}</button>
+                    ))}
+                </div>
+
+                {/* CENTER INTERACTIVE CANVAS */}
+                <div ref={containerRef} className="flex-grow relative flex items-center justify-center bg-slate-950 overflow-hidden" style={{ cursor: hoverCursor }}>
+                     <canvas ref={canvasRef} onMouseDown={handleMouseDown} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onWheel={handleWheel} className="absolute inset-0 shadow-2xl" />
+                     
+                     {/* 3D Axis Indicator (HUD) */}
+                     <div className="absolute top-4 right-4 bg-slate-900/80 backdrop-blur border border-slate-800 p-2.5 rounded-xl flex items-center gap-3 text-[10px] font-mono text-slate-400 pointer-events-none shadow-lg">
+                        <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-500"/> X (Horiz)</div>
+                        <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-indigo-500"/> Y (Vert)</div>
+                        <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-500"/> Z (Depth)</div>
+                     </div>
+
+                     {isProcessing && (
+                        <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center flex-col gap-4 pointer-events-none z-50 animate-in fade-in duration-200">
+                             <ArrowPathIcon className="h-14 w-14 animate-spin text-indigo-500" />
+                             <p className="text-white font-black text-xl tracking-wide animate-pulse">Rendering AI Studio Scene...</p>
+                         </div>
+                     )}
+                </div>
+
+                {/* RIGHT TABBED INSPECTOR DOCK */}
+                <div className="w-96 bg-slate-900 border-l border-slate-800 flex flex-col h-full shrink-0 shadow-2xl z-20">
+                    
+                    {/* INSPECTOR TAB NAV */}
+                    <div className="h-12 border-b border-slate-800 flex items-center bg-slate-950">
+                        <button onClick={() => setInspectorTab('LAYERS')} className={`flex-1 flex items-center justify-center gap-2 text-xs font-bold uppercase h-full border-b-2 transition-all ${inspectorTab === 'LAYERS' ? 'border-indigo-500 text-indigo-400 bg-slate-900' : 'border-transparent text-slate-400 hover:text-white'}`}>
+                            <LayersTabIcon className="h-4 w-4" /> Layers ({layers.length})
+                        </button>
+                        <button onClick={() => setInspectorTab('MATERIALS')} className={`flex-1 flex items-center justify-center gap-2 text-xs font-bold uppercase h-full border-b-2 transition-all ${inspectorTab === 'MATERIALS' ? 'border-indigo-500 text-indigo-400 bg-slate-900' : 'border-transparent text-slate-400 hover:text-white'}`}>
+                            <SwatchIcon className="h-4 w-4" /> Materials
+                        </button>
+                        <button onClick={() => setInspectorTab('AI_PROPS')} className={`flex-1 flex items-center justify-center gap-2 text-xs font-bold uppercase h-full border-b-2 transition-all ${inspectorTab === 'AI_PROPS' ? 'border-indigo-500 text-indigo-400 bg-slate-900' : 'border-transparent text-slate-400 hover:text-white'}`}>
+                            <AIPropsIcon className="h-4 w-4" /> AI Match
+                        </button>
+                    </div>
+
+                    {/* TAB CONTENT AREA */}
+                    <div className="flex-grow overflow-y-auto p-4 space-y-4">
+
+                        {/* TAB 1: LAYERS LIST */}
+                        {inspectorTab === 'LAYERS' && (
+                            <div className="space-y-4">
+                                <div>
+                                    <div className="flex items-center justify-between mb-2 px-1">
+                                        <h3 className="text-xs font-bold text-slate-400 uppercase flex items-center gap-2 cursor-pointer" onClick={() => setExpandedGroups(prev => ({...prev, structure: !prev.structure}))}>
+                                            <BuildingOfficeIcon className="h-4 w-4 text-emerald-400"/> Room Structure {expandedGroups.structure ? <ChevronDownIcon className="h-3 w-3"/> : <ChevronRightIcon className="h-3 w-3"/>}
+                                        </h3>
                                     </div>
-                                ))}
-                                {structureLayers.length === 0 && (
-                                     <button onClick={handleAutoDetect} className="w-full py-3 bg-slate-900 border border-slate-800 border-dashed rounded text-slate-500 hover:text-indigo-400 hover:border-indigo-500 text-xs font-bold flex items-center justify-center gap-2 transition-colors">
-                                        <ArrowPathIcon className="h-4 w-4"/> Auto-Detect Structure
-                                     </button>
+                                    {expandedGroups.structure && (
+                                        <div className="space-y-1.5">
+                                            {structureLayers.map(l => (
+                                                <div key={l.id} onClick={() => setSelectedLayerId(l.id)} className={`flex items-center gap-3 p-2.5 rounded-xl cursor-pointer transition-all border ${selectedLayerId === l.id ? 'bg-indigo-600/20 border-indigo-500 shadow-md' : 'bg-slate-950 border-slate-800 hover:border-slate-700'}`}>
+                                                    <BuildingOfficeIcon className={`h-4 w-4 ${selectedLayerId === l.id ? 'text-indigo-400' : 'text-emerald-500'}`}/>
+                                                    <span className={`text-xs flex-grow truncate ${selectedLayerId === l.id ? 'text-white font-bold' : 'text-slate-300'}`}>{l.name}</span>
+                                                    <button onClick={(e) => { e.stopPropagation(); toggleLayerVisibility(l.id); }} className="text-slate-500 hover:text-white">{l.isVisible ? <EyeIcon className="h-3.5 w-3.5"/> : <EyeSlashIcon className="h-3.5 w-3.5"/>}</button>
+                                                    <button onClick={(e) => { e.stopPropagation(); toggleLayerLock(l.id); }} className="text-slate-500 hover:text-white">{l.isLocked ? <LockClosedIcon className="h-3.5 w-3.5"/> : <LockOpenIcon className="h-3.5 w-3.5"/>}</button>
+                                                </div>
+                                            ))}
+                                            {structureLayers.length === 0 && (
+                                                 <button onClick={handleAutoDetect} className="w-full py-3 bg-slate-950 border border-slate-800 border-dashed rounded-xl text-slate-400 hover:text-indigo-400 hover:border-indigo-500 text-xs font-bold flex items-center justify-center gap-2 transition-colors">
+                                                    <ArrowPathIcon className="h-4 w-4"/> Auto-Detect Room Structure
+                                                 </button>
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div>
+                                     <div className="flex items-center justify-between mb-2 px-1 mt-4">
+                                        <h3 className="text-xs font-bold text-slate-400 uppercase flex items-center gap-2 cursor-pointer" onClick={() => setExpandedGroups(prev => ({...prev, assets: !prev.assets}))}>
+                                            <CubeIcon className="h-4 w-4 text-amber-400"/> Furniture & Assets {expandedGroups.assets ? <ChevronDownIcon className="h-3 w-3"/> : <ChevronRightIcon className="h-3 w-3"/>}
+                                        </h3>
+                                    </div>
+                                     {expandedGroups.assets && (
+                                        <div className="space-y-1.5">
+                                            {assetLayers.map(l => (
+                                                <div key={l.id} onClick={() => setSelectedLayerId(l.id)} className={`flex items-center gap-3 p-2.5 rounded-xl cursor-pointer transition-all border ${selectedLayerId === l.id ? 'bg-indigo-600/20 border-indigo-500 shadow-md' : 'bg-slate-950 border-slate-800 hover:border-slate-700'}`}>
+                                                    <CubeIcon className={`h-4 w-4 ${selectedLayerId === l.id ? 'text-indigo-400' : 'text-amber-400'}`}/>
+                                                    <span className={`text-xs flex-grow truncate ${selectedLayerId === l.id ? 'text-white font-bold' : 'text-slate-300'}`}>{l.name}</span>
+                                                    <button onClick={(e) => { e.stopPropagation(); toggleLayerVisibility(l.id); }} className="text-slate-500 hover:text-white">{l.isVisible ? <EyeIcon className="h-3.5 w-3.5"/> : <EyeSlashIcon className="h-3.5 w-3.5"/>}</button>
+                                                    <button onClick={(e) => { e.stopPropagation(); toggleLayerLock(l.id); }} className="text-slate-500 hover:text-white">{l.isLocked ? <LockClosedIcon className="h-3.5 w-3.5"/> : <LockOpenIcon className="h-3.5 w-3.5"/>}</button>
+                                                </div>
+                                            ))}
+                                            {assetLayers.length === 0 && <div className="text-xs text-slate-500 italic px-2">No custom items added. Use "3D Box Tool" or "Magic Wand".</div>}
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* TAB 2: MATERIALS & FINISHES */}
+                        {inspectorTab === 'MATERIALS' && (
+                            <div className="space-y-4">
+                                {selectedLayer ? (
+                                    <>
+                                        <div className="space-y-2">
+                                            <label className="text-xs font-bold text-slate-400 uppercase">Material Texture Presets</label>
+                                            <div className="grid grid-cols-2 gap-2">
+                                                {MATERIAL_PRESETS.map(m => (
+                                                    <button 
+                                                        key={m.value} 
+                                                        onClick={() => updateLayerAttribute(selectedLayer.id, { materialType: m.value })}
+                                                        className={`p-2.5 text-xs font-bold rounded-xl border text-left transition-all ${selectedLayer.attributes?.materialType === m.value ? 'bg-indigo-600 border-indigo-400 text-white shadow-md' : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'}`}
+                                                    >
+                                                        {m.label}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
+
+                                        <div className="space-y-2 pt-2 border-t border-slate-800">
+                                            <label className="text-xs font-bold text-slate-400 uppercase">Paint Brands & Swatches</label>
+                                            {PAINT_BRANDS.map(brand => (
+                                                <div key={brand.name} className="space-y-1.5">
+                                                    <span className="text-[11px] font-bold text-slate-500">{brand.name}</span>
+                                                    <div className="grid grid-cols-4 gap-2">
+                                                        {brand.colors.map(c => (
+                                                            <button 
+                                                                key={c.label}
+                                                                onClick={() => updateLayerAttribute(selectedLayer.id, { brand: brand.name, colorName: c.label, colorHex: c.hex })}
+                                                                className={`flex flex-col items-center p-1.5 rounded-lg border transition-all ${selectedLayer.attributes?.colorHex === c.hex ? 'border-indigo-500 ring-2 ring-indigo-500/50' : 'border-slate-800'}`}
+                                                            >
+                                                                <span className="w-full h-6 rounded-md shadow-inner" style={{ backgroundColor: c.hex }} />
+                                                                <span className="text-[9px] font-bold text-slate-400 mt-1 truncate w-full text-center">{c.label}</span>
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+
+                                        <div className="space-y-2 pt-2 border-t border-slate-800">
+                                            <label className="text-xs font-bold text-slate-400 uppercase">Surface Finish</label>
+                                            <div className="grid grid-cols-3 gap-2">
+                                                {FINISHES.map(f => (
+                                                    <button 
+                                                        key={f} 
+                                                        onClick={() => updateLayerAttribute(selectedLayer.id, { finish: f })}
+                                                        className={`p-2 text-xs font-bold rounded-lg border text-center transition-all ${selectedLayer.attributes?.finish === f ? 'bg-indigo-600 border-indigo-400 text-white' : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'}`}
+                                                    >
+                                                        {f}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    </>
+                                ) : (
+                                    <div className="py-12 text-center text-slate-500 text-xs font-bold uppercase tracking-wider">
+                                        Select a layer to edit materials & swatches
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {/* TAB 3: AI & REFERENCE PHOTO MATCH */}
+                        {inspectorTab === 'AI_PROPS' && (
+                            <div className="space-y-4">
+                                {selectedLayer ? (
+                                    <>
+                                        <div className="space-y-2">
+                                            <label className="text-xs font-bold text-slate-400 uppercase">Furniture & Object Type</label>
+                                            <select 
+                                                className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white outline-none focus:border-indigo-500"
+                                                value={selectedLayer.attributes?.objectType || ''}
+                                                onChange={(e) => updateLayerAttribute(selectedLayer.id, { objectType: e.target.value })}
+                                            >
+                                                {FURNITURE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+                                            </select>
+                                        </div>
+
+                                        <div className="space-y-2 pt-2 border-t border-slate-800">
+                                            <label className="text-xs font-bold text-slate-400 uppercase flex items-center gap-1.5">
+                                                <PhotoIcon className="h-4 w-4 text-indigo-400"/> Visual Reference Photo Match
+                                            </label>
+                                            <p className="text-[11px] text-slate-500 leading-tight">
+                                                Upload a photo of a real sofa, table, or texture. AI will clone its style into this bounding region.
+                                            </p>
+                                            {selectedLayer.attributes?.referenceImage ? (
+                                                <div className="relative w-full h-32 rounded-xl overflow-hidden border border-indigo-500 shadow-md">
+                                                    <img src={selectedLayer.attributes.referenceImage} className="w-full h-full object-cover" />
+                                                    <button onClick={() => updateLayerAttribute(selectedLayer.id, { referenceImage: undefined })} className="absolute top-2 right-2 bg-rose-600 hover:bg-rose-500 text-white p-1 rounded-lg">
+                                                        <TrashIcon className="h-4 w-4"/>
+                                                    </button>
+                                                </div>
+                                            ) : (
+                                                <label className="flex flex-col items-center justify-center p-6 border-2 border-dashed border-slate-800 hover:border-indigo-500/50 bg-slate-950 rounded-xl text-slate-400 text-xs font-bold cursor-pointer transition-colors">
+                                                    <PhotoIcon className="h-8 w-8 text-indigo-500 mb-2" />
+                                                    Upload Reference Photo
+                                                    <input type="file" accept="image/*" className="hidden" onChange={handleReferenceUpload} />
+                                                </label>
+                                            )}
+                                        </div>
+
+                                        {selectedLayer.type === 'BOX_ADD' && (
+                                            <button onClick={convertToPolygon} className="w-full py-3 bg-slate-950 hover:bg-slate-800 border border-slate-800 text-indigo-400 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-colors mt-4">
+                                                <PencilSquareIcon className="h-4 w-4"/> Convert to 4-Point Perspective Polygon
+                                            </button>
+                                        )}
+                                    </>
+                                ) : (
+                                    <div className="py-12 text-center text-slate-500 text-xs font-bold uppercase tracking-wider">
+                                        Select a layer to configure AI photo match
+                                    </div>
                                 )}
                             </div>
                         )}
                     </div>
 
-                    {/* Assets Section */}
-                    <div>
-                         <div className="flex items-center justify-between mb-2 px-2 mt-4">
-                            <h3 className="text-xs font-bold text-slate-500 uppercase flex items-center gap-2 cursor-pointer" onClick={() => setExpandedGroups(prev => ({...prev, assets: !prev.assets}))}>
-                                <CubeIcon className="h-4 w-4"/> Furniture & Assets {expandedGroups.assets ? <ChevronDownIcon className="h-3 w-3"/> : <ChevronRightIcon className="h-3 w-3"/>}
-                            </h3>
-                        </div>
-                         {expandedGroups.assets && (
-                            <div className="space-y-1">
-                                {assetLayers.map(l => (
-                                    <div key={l.id} onClick={() => setSelectedLayerId(l.id)} className={`flex items-center gap-3 p-2 rounded-lg cursor-pointer transition-all border ${selectedLayerId === l.id ? 'bg-indigo-600/20 border-indigo-500/50' : 'bg-slate-900 border-slate-800 hover:border-slate-600'}`}>
-                                        <CubeIcon className={`h-4 w-4 ${selectedLayerId === l.id ? 'text-indigo-400' : 'text-slate-600'}`}/>
-                                        <span className={`text-sm flex-grow truncate ${selectedLayerId === l.id ? 'text-white font-bold' : 'text-slate-400'}`}>{l.name}</span>
-                                        <button onClick={(e) => { e.stopPropagation(); toggleLayerVisibility(l.id); }} className="text-slate-600 hover:text-white">{l.isVisible ? <EyeIcon className="h-3 w-3"/> : <EyeSlashIcon className="h-3 w-3"/>}</button>
-                                        <button onClick={(e) => { e.stopPropagation(); toggleLayerLock(l.id); }} className="text-slate-600 hover:text-white">{l.isLocked ? <LockClosedIcon className="h-3 w-3"/> : <LockOpenIcon className="h-3 w-3"/>}</button>
-                                    </div>
-                                ))}
-                                {assetLayers.length === 0 && <div className="text-xs text-slate-600 italic px-2">No items detected. Use "Box Tool" to add.</div>}
-                            </div>
-                        )}
+                    {/* FOOTER RENDER ACTION BUTTON */}
+                    <div className="p-4 border-t border-slate-800 bg-slate-950 space-y-2">
+                        <button 
+                            onClick={handleGlobalRender}
+                            className="w-full py-4 bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-400 text-white rounded-2xl font-black text-sm uppercase tracking-wider shadow-lg shadow-indigo-900/50 flex items-center justify-center gap-2 transition-all transform hover:scale-[1.02] active:scale-[0.98]"
+                        >
+                            <SparklesIcon className="h-5 w-5"/> Render 4K Studio Scene (3 Credits)
+                        </button>
                     </div>
-                </div>
 
-                {/* INSPECTOR PANEL (Bottom Half) */}
-                <div className="bg-slate-900 border-t border-slate-800 p-5 space-y-4 h-[45%] overflow-y-auto">
-                    {selectedLayer ? (
-                        <>
-                            <div className="flex justify-between items-center border-b border-slate-800 pb-2">
-                                <div className="flex flex-col">
-                                    <span className="text-xs font-bold uppercase text-indigo-400 tracking-wider">Properties: {selectedLayer.name}</span>
-                                </div>
-                                <button onClick={() => handleDeleteObject()} className="text-rose-400 hover:text-rose-300 p-1 bg-rose-500/10 rounded"><TrashIcon className="h-4 w-4"/></button>
-                            </div>
-
-                            {/* POLYGON CONVERSION BUTTON */}
-                            {selectedLayer.type === 'BOX_ADD' && (
-                                <button onClick={convertToPolygon} className="w-full py-2 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-300 rounded text-xs font-bold flex items-center justify-center gap-2">
-                                    <PencilSquareIcon className="h-3 w-3"/> Convert to Perspective Polygon
-                                </button>
-                            )}
-                            
-                            {selectedLayer.type === 'POLYGON' && (
-                                <div className="p-2 bg-indigo-900/20 border border-indigo-500/30 rounded text-[10px] text-indigo-300 space-y-1">
-                                    <div className="font-bold">Perspective Mode Active</div>
-                                    <div>• Drag points to move</div>
-                                    <div>• Hover edge + Click to add point</div>
-                                </div>
-                            )}
-
-                            {/* VISUAL REFERENCE INJECTION */}
-                            <div className="space-y-2">
-                                <label className="text-[10px] text-slate-500 uppercase font-bold flex gap-1"><PhotoIcon className="h-3 w-3"/> Visual Reference</label>
-                                <div className="flex items-center gap-2">
-                                    {selectedLayer.attributes?.referenceImage ? (
-                                        <div className="relative w-16 h-16 rounded overflow-hidden border border-indigo-500">
-                                            <img src={selectedLayer.attributes.referenceImage} className="w-full h-full object-cover" />
-                                            <button onClick={() => updateLayerAttribute(selectedLayer.id, { referenceImage: undefined })} className="absolute top-0 right-0 bg-rose-500 text-white p-0.5 rounded-bl"><TrashIcon className="h-3 w-3"/></button>
-                                        </div>
-                                    ) : (
-                                        <label className="flex-grow p-3 border border-dashed border-slate-700 rounded-lg text-slate-500 text-xs text-center cursor-pointer hover:bg-slate-800 hover:border-indigo-500 transition-colors">
-                                            Upload Photo Match
-                                            <input type="file" accept="image/*" className="hidden" onChange={handleReferenceUpload} />
-                                        </label>
-                                    )}
-                                </div>
-                            </div>
-
-                            {selectedLayer.category === 'STRUCTURE' && (
-                                <div className="space-y-2">
-                                    <label className="text-[10px] text-slate-500 uppercase font-bold flex gap-1"><PaintBrushIcon className="h-3 w-3"/> Material / Finish</label>
-                                    <div className="grid grid-cols-2 gap-2">
-                                        {MATERIALS.map(m => (
-                                            <button key={m.value} onClick={() => updateLayerAttribute(selectedLayer.id, { materialType: m.value })} 
-                                                className={`p-2 text-[10px] font-bold rounded border ${selectedLayer.attributes?.materialType === m.value ? 'bg-indigo-600 border-indigo-400 text-white' : 'bg-slate-800 border-slate-700 text-slate-400 hover:border-slate-500'}`}>
-                                                {m.label}
-                                            </button>
-                                        ))}
-                                    </div>
-                                </div>
-                            )}
-
-                            {selectedLayer.category === 'ASSET' && (
-                                <div className="space-y-4">
-                                     <div className="space-y-1">
-                                         <label className="text-[10px] text-slate-500 uppercase font-bold">Object Type</label>
-                                         <select className="w-full bg-black border border-slate-700 rounded px-2 py-2 text-xs text-white"
-                                            value={selectedLayer.attributes?.objectType || ''}
-                                            onChange={(e) => updateLayerAttribute(selectedLayer.id, { objectType: e.target.value })}
-                                         >
-                                             {FURNITURE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-                                         </select>
-                                     </div>
-                                </div>
-                            )}
-                        </>
-                    ) : (
-                        <div className="h-full flex flex-col items-center justify-center text-slate-600 space-y-4">
-                             <CursorArrowRippleIcon className="h-10 w-10 opacity-50"/>
-                             <p className="text-xs font-bold uppercase tracking-wider">Select a layer to edit properties</p>
-                        </div>
-                    )}
-                </div>
-                
-                <div className="p-5 border-t border-slate-800 bg-slate-950 space-y-3">
-                    <button 
-                        onClick={handleGlobalRender}
-                        className="w-full py-4 bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-400 text-white rounded-xl font-black text-sm uppercase tracking-wide shadow-lg shadow-indigo-900/40 flex items-center justify-center gap-2 transition-all transform hover:scale-[1.02]"
-                    >
-                        <SparklesIcon className="h-5 w-5"/> Generate Scene
-                    </button>
                 </div>
             </div>
         </div>

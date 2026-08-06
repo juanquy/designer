@@ -64,8 +64,9 @@ export interface LayerAttributes {
     objectType?: string; // 'Sofa', 'Lamp', 'Plant'
     objectStyle?: string; // 'Modern', 'Vintage', 'Leather'
     
-    // Advanced: Visual Reference
+    // Advanced: Visual Reference & Properties
     referenceImage?: string; // Base64 of a specific furniture piece or texture swatch
+    opacity?: number;
 }
 
 export interface DesignLayer {
