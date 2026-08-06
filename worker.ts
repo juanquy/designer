@@ -9,7 +9,7 @@ export interface Env {
   KV_STORE?: any;
 }
 
-// In-Memory Fallback Store (for ephemeral worker isolate state)
+// In-Memory Store for Worker Isolate State
 const memoryStore: {
   users: Record<string, any>;
   packages: any[];
@@ -38,6 +38,35 @@ const memoryStore: {
   }
 };
 
+// Helper: Verify Stripe Webhook HMAC-SHA256 Signature
+async function verifyStripeSignature(rawBody: string, sigHeader: string, secret: string): Promise<boolean> {
+  if (!sigHeader || !secret) return false;
+  
+  const items = sigHeader.split(',').reduce((acc: Record<string, string>, item) => {
+    const [k, v] = item.trim().split('=');
+    if (k && v) acc[k] = v;
+    return acc;
+  }, {});
+
+  const timestamp = items['t'];
+  const signature = items['v1'];
+  if (!timestamp || !signature) return false;
+
+  const signedPayload = `${timestamp}.${rawBody}`;
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  
+  const mac = await crypto.subtle.sign('HMAC', key, encoder.encode(signedPayload));
+  const hex = Array.from(new Uint8Array(mac)).map(b => b.toString(16).padStart(2, '0')).join('');
+  return hex === signature;
+}
+
 // Helper: JSON Response
 function jsonRes(data: any, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -46,7 +75,7 @@ function jsonRes(data: any, status = 200) {
       'Content-Type': 'application/json',
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization'
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, stripe-signature'
     }
   });
 }
@@ -58,7 +87,7 @@ function handleOptions() {
     headers: {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization'
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, stripe-signature'
     }
   });
 }
@@ -231,15 +260,26 @@ async function handleApiRoute(path: string, request: Request, env: Env): Promise
     return jsonRes({ error: 'Invalid setting data' }, 400);
   }
 
-  // 5. STRIPE WEBHOOK
+  // 5. STRIPE WEBHOOK (EXACT OLD SERVER REPLICATION WITH HMAC VERIFICATION)
   if (path === '/api/webhook' && request.method === 'POST') {
     try {
+      const sigHeader = request.headers.get('stripe-signature') || '';
       const payloadText = await request.text();
+      const secret = env.STRIPE_WEBHOOK_SECRET || '';
+
+      if (secret && sigHeader) {
+        const isValid = await verifyStripeSignature(payloadText, sigHeader, secret);
+        if (!isValid) {
+          console.error("❌ Webhook Signature Verification Failed");
+          return jsonRes({ error: "Webhook signature verification failed" }, 400);
+        }
+      }
+
       const event = JSON.parse(payloadText);
 
       if (event.type === 'checkout.session.completed') {
         const session = event.data?.object;
-        const userEmail = (session?.customer_details?.email || '').trim().toLowerCase();
+        const userEmail = (session?.customer_details?.email || session?.customer_email || '').trim().toLowerCase();
         const amountTotal = session?.amount_total || 0;
 
         if (userEmail) {
@@ -248,14 +288,27 @@ async function handleApiRoute(path: string, request: Request, env: Env): Promise
           else if (amountTotal >= 7000 && amountTotal < 20000) creditsToAdd = 50;
           else if (amountTotal >= 20000) creditsToAdd = 200;
 
-          if (creditsToAdd > 0 && memoryStore.users[userEmail]) {
-            memoryStore.users[userEmail].credits = (memoryStore.users[userEmail].credits || 0) + creditsToAdd;
+          if (creditsToAdd > 0) {
+            if (memoryStore.users[userEmail]) {
+              memoryStore.users[userEmail].credits = (memoryStore.users[userEmail].credits || 0) + creditsToAdd;
+            } else {
+              memoryStore.users[userEmail] = {
+                id: `user_${Date.now()}`,
+                email: userEmail,
+                name: userEmail.split('@')[0],
+                role: 'USER',
+                credits: creditsToAdd,
+                joinedAt: Date.now(),
+                lastActive: Date.now(),
+                isOnline: false
+              };
+            }
           }
         }
       }
       return jsonRes({ received: true });
     } catch (err: any) {
-      return jsonRes({ error: 'Webhook handler error: ' + err.message }, 400);
+      return jsonRes({ error: 'Webhook error: ' + err.message }, 400);
     }
   }
 
