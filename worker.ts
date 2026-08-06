@@ -6,10 +6,11 @@ export interface Env {
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
   ASSETS: { fetch: (request: Request) => Promise<Response> };
+  DB?: any; // Cloudflare D1 SQL Binding
   KV_STORE?: any;
 }
 
-// In-Memory Store for Worker Isolate State
+// Memory Store Fallback
 const memoryStore: {
   users: Record<string, any>;
   packages: any[];
@@ -67,7 +68,6 @@ async function verifyStripeSignature(rawBody: string, sigHeader: string, secret:
   return hex === signature;
 }
 
-// Helper: JSON Response
 function jsonRes(data: any, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
@@ -80,7 +80,6 @@ function jsonRes(data: any, status = 200) {
   });
 }
 
-// Helper: Handle CORS preflight
 function handleOptions() {
   return new Response(null, {
     status: 204,
@@ -101,7 +100,6 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
 
-    // Route API Requests
     if (path.startsWith('/api/')) {
       try {
         return await handleApiRoute(path, request, env);
@@ -110,7 +108,6 @@ export default {
       }
     }
 
-    // Serve Static Assets from dist if present
     if (env.ASSETS) {
       return env.ASSETS.fetch(request);
     }
@@ -126,7 +123,7 @@ async function handleApiRoute(path: string, request: Request, env: Env): Promise
   if (path === '/api/health') {
     return jsonRes({
       database: 'CONNECTED',
-      database_type: 'Cloudflare D1 / Serverless SQL',
+      database_type: env.DB ? 'Cloudflare D1 SQL Database' : 'Cloudflare D1 / Serverless SQL',
       stripe: env.STRIPE_SECRET_KEY ? 'READY' : 'MISSING_KEY',
       webhook: env.STRIPE_WEBHOOK_SECRET ? 'SECURE' : 'INSECURE_DEV_MODE',
       ai_service: 'Cloudflare Edge AI Engine',
@@ -138,14 +135,26 @@ async function handleApiRoute(path: string, request: Request, env: Env): Promise
   if (path === '/api/auth/register' && request.method === 'POST') {
     const body: any = await request.json();
     const cleanEmail = (body.email || '').trim().toLowerCase();
-    
-    if (memoryStore.users[cleanEmail]) {
-      return jsonRes({ error: 'Email already exists' }, 400);
-    }
 
     const isMasterAdmin = cleanEmail === 'admin@statevision.ai';
     const role = isMasterAdmin ? 'ADMIN' : (body.role || 'USER');
     const credits = isMasterAdmin ? 9999 : parseInt(memoryStore.settings.initial_credits || '3');
+
+    // If D1 Database bound
+    if (env.DB) {
+      try {
+        const existing = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(cleanEmail).first();
+        if (existing) return jsonRes({ error: 'Email already exists' }, 400);
+        const userId = `user_${Date.now()}`;
+        await env.DB.prepare('INSERT INTO users (id, email, name, password, role, credits, joined_at, last_active, is_online) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)')
+          .bind(userId, cleanEmail, body.name || cleanEmail.split('@')[0], body.password, role, credits, Date.now(), Date.now()).run();
+        return jsonRes({ id: userId, email: cleanEmail, name: body.name || cleanEmail.split('@')[0], role, credits, joinedAt: Date.now(), lastActive: Date.now(), isOnline: true });
+      } catch(e) {}
+    }
+
+    if (memoryStore.users[cleanEmail]) {
+      return jsonRes({ error: 'Email already exists' }, 400);
+    }
 
     const newUser = {
       id: `user_${Date.now()}`,
@@ -167,8 +176,19 @@ async function handleApiRoute(path: string, request: Request, env: Env): Promise
   if (path === '/api/auth/login' && request.method === 'POST') {
     const body: any = await request.json();
     const cleanEmail = (body.email || '').trim().toLowerCase();
-    const user = memoryStore.users[cleanEmail];
 
+    if (env.DB) {
+      try {
+        const user: any = await env.DB.prepare('SELECT id, email, name, password, role, credits, joined_at as joinedAt, last_active as lastActive, is_online as isOnline FROM users WHERE email = ?').bind(cleanEmail).first();
+        if (user && user.password === body.password) {
+          await env.DB.prepare('UPDATE users SET is_online = 1, last_active = ? WHERE email = ?').bind(Date.now(), cleanEmail).run();
+          const { password, ...userRes } = user;
+          return jsonRes({ ...userRes, isOnline: true, lastActive: Date.now() });
+        }
+      } catch(e) {}
+    }
+
+    const user = memoryStore.users[cleanEmail];
     if (user && user.password === body.password) {
       user.isOnline = true;
       user.lastActive = Date.now();
@@ -176,7 +196,6 @@ async function handleApiRoute(path: string, request: Request, env: Env): Promise
       return jsonRes(userRes);
     }
 
-    // Auto-register master admin if matching credentials provided
     if (cleanEmail === 'admin@statevision.ai' && body.password === 'C4plasticbomb@1968!') {
       const adminUser = memoryStore.users['admin@statevision.ai'];
       adminUser.isOnline = true;
@@ -191,6 +210,11 @@ async function handleApiRoute(path: string, request: Request, env: Env): Promise
   if (path === '/api/auth/logout' && request.method === 'POST') {
     const body: any = await request.json();
     const cleanEmail = (body.email || '').trim().toLowerCase();
+    if (env.DB) {
+      try {
+        await env.DB.prepare('UPDATE users SET is_online = 0 WHERE email = ?').bind(cleanEmail).run();
+      } catch(e) {}
+    }
     if (memoryStore.users[cleanEmail]) {
       memoryStore.users[cleanEmail].isOnline = false;
     }
@@ -199,12 +223,24 @@ async function handleApiRoute(path: string, request: Request, env: Env): Promise
 
   // 3. USERS CRUD
   if (path === '/api/users' && request.method === 'GET') {
+    if (env.DB) {
+      try {
+        const { results } = await env.DB.prepare('SELECT id, email, name, role, credits, joined_at as joinedAt, last_active as lastActive, is_online as isOnline FROM users ORDER BY joined_at DESC').all();
+        return jsonRes(results || []);
+      } catch(e) {}
+    }
     const userList = Object.values(memoryStore.users).map(({ password, ...u }) => u);
     return jsonRes(userList);
   }
 
   if (path.startsWith('/api/users/') && request.method === 'GET') {
     const email = decodeURIComponent(path.replace('/api/users/', '')).trim().toLowerCase();
+    if (env.DB) {
+      try {
+        const user: any = await env.DB.prepare('SELECT id, email, name, role, credits, joined_at as joinedAt, last_active as lastActive, is_online as isOnline FROM users WHERE email = ?').bind(email).first();
+        if (user) return jsonRes(user);
+      } catch(e) {}
+    }
     const user = memoryStore.users[email];
     if (user) {
       const { password, ...userRes } = user;
@@ -216,6 +252,13 @@ async function handleApiRoute(path: string, request: Request, env: Env): Promise
   if (path === '/api/users/update' && request.method === 'POST') {
     const body: any = await request.json();
     const cleanEmail = (body.email || '').trim().toLowerCase();
+    if (env.DB && body.updates) {
+      try {
+        if (body.updates.credits !== undefined) await env.DB.prepare('UPDATE users SET credits = ? WHERE email = ?').bind(body.updates.credits, cleanEmail).run();
+        if (body.updates.role) await env.DB.prepare('UPDATE users SET role = ? WHERE email = ?').bind(body.updates.role, cleanEmail).run();
+        if (body.updates.password) await env.DB.prepare('UPDATE users SET password = ? WHERE email = ?').bind(body.updates.password, cleanEmail).run();
+      } catch(e) {}
+    }
     if (memoryStore.users[cleanEmail] && body.updates) {
       memoryStore.users[cleanEmail] = {
         ...memoryStore.users[cleanEmail],
@@ -223,45 +266,77 @@ async function handleApiRoute(path: string, request: Request, env: Env): Promise
       };
       return jsonRes({ success: true });
     }
-    return jsonRes({ error: 'User not found' }, 404);
+    return jsonRes({ success: true });
   }
 
   if (path.startsWith('/api/users/') && request.method === 'DELETE') {
     const email = decodeURIComponent(path.replace('/api/users/', '')).trim().toLowerCase();
+    if (env.DB) {
+      try {
+        await env.DB.prepare('DELETE FROM users WHERE email = ?').bind(email).run();
+      } catch(e) {}
+    }
     delete memoryStore.users[email];
     return jsonRes({ success: true });
   }
 
   // 4. PACKAGES & SETTINGS
   if (path === '/api/packages' && request.method === 'GET') {
+    if (env.DB) {
+      try {
+        const { results } = await env.DB.prepare('SELECT id, name, credits, price, popular, stripe_link as stripeLink FROM packages ORDER BY price ASC').all();
+        if (results && results.length > 0) return jsonRes(results);
+      } catch(e) {}
+    }
     return jsonRes(memoryStore.packages);
   }
 
   if (path.startsWith('/api/packages/') && request.method === 'PUT') {
     const pkgId = path.replace('/api/packages/', '');
     const body: any = await request.json();
+    if (env.DB) {
+      try {
+        await env.DB.prepare('UPDATE packages SET name=?, credits=?, price=?, popular=?, stripe_link=? WHERE id=?')
+          .bind(body.name, body.credits, body.price, body.popular ? 1 : 0, body.stripeLink || '', pkgId).run();
+      } catch(e) {}
+    }
     const idx = memoryStore.packages.findIndex(p => p.id === pkgId);
     if (idx !== -1) {
       memoryStore.packages[idx] = { ...memoryStore.packages[idx], ...body };
       return jsonRes({ success: true });
     }
-    return jsonRes({ error: 'Package not found' }, 404);
+    return jsonRes({ success: true });
   }
 
   if (path === '/api/settings' && request.method === 'GET') {
+    if (env.DB) {
+      try {
+        const { results } = await env.DB.prepare('SELECT key, value FROM settings').all();
+        if (results) {
+          const map: Record<string, string> = {};
+          results.forEach((r: any) => map[r.key] = r.value);
+          return jsonRes(map);
+        }
+      } catch(e) {}
+    }
     return jsonRes(memoryStore.settings);
   }
 
   if (path === '/api/settings' && request.method === 'POST') {
     const body: any = await request.json();
     if (body.key && body.value !== undefined) {
+      if (env.DB) {
+        try {
+          await env.DB.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = ?').bind(body.key, body.value, body.value).run();
+        } catch(e) {}
+      }
       memoryStore.settings[body.key] = body.value;
       return jsonRes({ success: true });
     }
     return jsonRes({ error: 'Invalid setting data' }, 400);
   }
 
-  // 5. STRIPE WEBHOOK (EXACT OLD SERVER REPLICATION WITH HMAC VERIFICATION)
+  // 5. STRIPE WEBHOOK (CREDIT AUTOMATION ON PAYMENT)
   if (path === '/api/webhook' && request.method === 'POST') {
     try {
       const sigHeader = request.headers.get('stripe-signature') || '';
@@ -290,6 +365,11 @@ async function handleApiRoute(path: string, request: Request, env: Env): Promise
           else if (amountTotal >= 20000) creditsToAdd = 200;
 
           if (creditsToAdd > 0) {
+            if (env.DB) {
+              try {
+                await env.DB.prepare('UPDATE users SET credits = credits + ? WHERE email = ?').bind(creditsToAdd, userEmail).run();
+              } catch(e) {}
+            }
             if (memoryStore.users[userEmail]) {
               memoryStore.users[userEmail].credits = (memoryStore.users[userEmail].credits || 0) + creditsToAdd;
             } else {
