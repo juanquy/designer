@@ -48,10 +48,77 @@ const ROOM_CATEGORIES = [
     { category: "Indoor-Outdoor", types: ["Sunroom", "Enclosed Porch", "Screened Porch", "Veranda", "Covered Patio", "Terrace", "Balcony", "Courtyard"] }
 ];
 
-const PROMPT_LIBRARY = [
-    "Add a large abstract painting to the main wall", "Place a fluffy rug in the center of the room", "Add tall indoor plants in the corners", "Install modern banner lighting",
-    "Feature a leather sectional sofa", "Create a cozy reading nook by the window", "Add a sleek glass coffee table", "Use light sheer curtains for the windows",
-    "Add decorative throw pillows on the sofa", "Place a wooden bookshelf against the wall"
+export interface RealtorPromptCategory {
+    category: string;
+    prompts: string[];
+}
+
+const REALTOR_PROMPT_LIBRARY: RealtorPromptCategory[] = [
+    {
+        category: "Living Room",
+        prompts: [
+            "Add a luxury boucle sectional sofa with neutral accent pillows",
+            "Place a large textured area rug and sleek glass coffee table",
+            "Hang a bold abstract canvas art piece on the main focal wall",
+            "Add tall indoor fiddle-leaf fig plants in ceramic planters",
+            "Install sheer linen curtains to maximize natural window light",
+            "Create a cozy reading nook with a leather armchair and brass floor lamp"
+        ]
+    },
+    {
+        category: "Bedroom",
+        prompts: [
+            "Add a king-size upholstered bed with layered crisp white linens and throw blankets",
+            "Place matching oak nightstands with warm ceramic table lamps",
+            "Add a plush geometric wool area rug beneath the bed frame",
+            "Hang minimalist framed artwork above the headboard",
+            "Add a stylish velvet bench at the foot of the bed"
+        ]
+    },
+    {
+        category: "Kitchen & Dining",
+        prompts: [
+            "Add a solid oak dining table with 6 contemporary chairs",
+            "Place a decorative marble fruit bowl and fresh floral centerpiece",
+            "Install modern warm pendant lights over the kitchen island",
+            "Add stylish leather barstools under the counter overhang",
+            "Add a sleek wooden sideboard buffet with brass decor accents"
+        ]
+    },
+    {
+        category: "Home Office",
+        prompts: [
+            "Add an executive walnut writing desk with an ergonomic leather chair",
+            "Place a tall built-in bookshelf filled with organized books and decor",
+            "Add a warm brass task desk lamp and a woven area rug",
+            "Hang inspirational framed wall art behind the desk for video calls"
+        ]
+    },
+    {
+        category: "Outdoor & Patio",
+        prompts: [
+            "Add a teak outdoor lounge sectional with weather-resistant cushions",
+            "Place a fire pit coffee table with warm ambient outdoor lighting",
+            "Add a 6-person outdoor dining set with market umbrella",
+            "Add potted tropical plants and string lights across the patio space"
+        ]
+    },
+    {
+        category: "Bathroom & Spa",
+        prompts: [
+            "Add plush rolled white spa towels and a bamboo bath caddy",
+            "Place a eucalyptus greenery vase and luxury soap dispensers on vanity",
+            "Add a round LED backlit vanity mirror and warm wall sconces"
+        ]
+    },
+    {
+        category: "Realtor Wall & Floor Upgrades",
+        prompts: [
+            "Brighten room lighting with warm natural afternoon sunlight glow",
+            "Refinish flooring with clean modern light oak hardwood texture",
+            "Apply fresh coat of Sherwin-Williams Alabaster warm white paint to walls"
+        ]
+    }
 ];
 
 const DEFAULT_USER_INPUTS: UserInputs = {
@@ -507,20 +574,27 @@ export const App: React.FC = () => {
                                                         <textarea className="w-full bg-slate-900 border border-slate-800 rounded-lg p-3 text-sm text-white outline-none focus:border-indigo-500 resize-none h-20" placeholder="Add specific details (e.g. Add a leather sectional sofa...)" value={img.userInputs.customPrompt || ''} onChange={(e) => updateCardState(img.id, { userInputs: { ...img.userInputs, customPrompt: e.target.value } })}/>
                                                         
                                                         {showPromptLib === img.id && (
-                                                            <div className="mt-2 p-3 bg-slate-900 border border-slate-700 rounded-xl space-y-2 shadow-2xl animate-in fade-in duration-200 z-10">
-                                                                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex justify-between items-center border-b border-slate-800 pb-1">
-                                                                    <span>Prompt Library (Click to Add)</span>
+                                                            <div className="mt-2 p-3 bg-slate-900 border border-slate-700 rounded-xl space-y-2.5 shadow-2xl animate-in fade-in duration-200 z-10">
+                                                                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex justify-between items-center border-b border-slate-800 pb-1.5">
+                                                                    <span>Realtor Prompt Library ({img.userInputs.roomType})</span>
                                                                     <button onClick={() => setShowPromptLib(null)} className="text-slate-500 hover:text-white font-mono">✕</button>
                                                                 </div>
-                                                                <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto pt-1">
-                                                                    {PROMPT_LIBRARY.map((promptText, pIdx) => (
-                                                                        <button 
-                                                                            key={pIdx} 
-                                                                            onClick={() => addPromptFromLib(img.id, promptText)}
-                                                                            className="text-[10px] font-bold bg-slate-800 hover:bg-indigo-600 text-slate-300 hover:text-white px-2.5 py-1 rounded-lg border border-slate-700 transition-colors text-left"
-                                                                        >
-                                                                            + {promptText}
-                                                                        </button>
+                                                                <div className="space-y-3 max-h-56 overflow-y-auto pt-1 pr-1">
+                                                                    {REALTOR_PROMPT_LIBRARY.map((catGroup) => (
+                                                                        <div key={catGroup.category} className="space-y-1">
+                                                                            <span className="text-[9px] font-bold text-indigo-400 uppercase tracking-wider block">{catGroup.category}</span>
+                                                                            <div className="flex flex-wrap gap-1.5">
+                                                                                {catGroup.prompts.map((promptText, pIdx) => (
+                                                                                    <button 
+                                                                                        key={pIdx} 
+                                                                                        onClick={() => addPromptFromLib(img.id, promptText)}
+                                                                                        className="text-[10px] font-bold bg-slate-800 hover:bg-indigo-600 text-slate-300 hover:text-white px-2.5 py-1 rounded-lg border border-slate-700 transition-colors text-left"
+                                                                                    >
+                                                                                        + {promptText}
+                                                                                    </button>
+                                                                                ))}
+                                                                            </div>
+                                                                        </div>
                                                                     ))}
                                                                 </div>
                                                             </div>
