@@ -442,49 +442,66 @@ async function handleApiRoute(path: string, request: Request, env: Env): Promise
     }
   }
 
-  if (path === '/api/stage' && request.method === 'POST') {
+  if ((path === '/api/stage' || path === '/api/render-scene') && request.method === 'POST') {
     const body: any = await request.json();
-    const { base64Image, inputs, mode, detectedProtectionList } = body;
-    const cleanBase64 = base64Image.includes(',') ? base64Image.split(',')[1] : base64Image;
+    const { base64Image, inputs, mode, detectedProtectionList, customInstruction } = body;
+    const cleanBase64 = base64Image ? (base64Image.includes(',') ? base64Image.split(',')[1] : base64Image) : '';
 
     let prompt = "";
     if (mode === 'DECLUTTER') {
       prompt = `Redesign this ${inputs?.roomType || 'room'} as a completely empty room. Remove all furniture, decorations, and items. Keep original flooring, walls, windows, ceiling as they are. Photorealistic.`;
     } else {
-      prompt = `Task: Architectural Interior Photography Editing. Goal: Furnish this ${inputs?.roomType || 'room'} in a ${inputs?.style || 'Modern'} style. Colors: ${inputs?.preferredColors || 'Neutral'}.`;
+      prompt = `Task: Architectural Interior Photography Editing. Goal: Furnish this ${inputs?.roomType || 'room'} in a ${inputs?.style || 'Modern'} style. Colors: ${inputs?.preferredColors || 'Neutral'}. ${customInstruction || ''}`;
     }
 
     if (detectedProtectionList && detectedProtectionList.length > 0) {
       prompt += ` IMMUTABLE ELEMENTS: ${detectedProtectionList.join(', ')}.`;
     }
 
-    const geminiRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${apiKey}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              { inlineData: { data: cleanBase64, mimeType: 'image/jpeg' } },
-              { text: prompt }
+    const models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'imagen-3.0-generate-002'];
+    let resultBase64 = '';
+    let lastErr = '';
+
+    for (const model of models) {
+      try {
+        const geminiRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [
+              {
+                parts: [
+                  { inlineData: { data: cleanBase64, mimeType: 'image/jpeg' } },
+                  { text: prompt }
+                ]
+              }
             ]
+          })
+        });
+
+        if (geminiRes.ok) {
+          const geminiData: any = await geminiRes.json();
+          const parts = geminiData.candidates?.[0]?.content?.parts || [];
+          for (const p of parts) {
+            if (p.inlineData) {
+              resultBase64 = `data:${p.inlineData.mimeType};base64,${p.inlineData.data}`;
+              break;
+            }
           }
-        ]
-      })
-    });
-
-    if (!geminiRes.ok) {
-      return jsonRes({ error: 'AI Staging failed' }, 500);
-    }
-
-    const geminiData: any = await geminiRes.json();
-    const parts = geminiData.candidates?.[0]?.content?.parts || [];
-    for (const p of parts) {
-      if (p.inlineData) {
-        return jsonRes({ stagedBase64: `data:${p.inlineData.mimeType};base64,${p.inlineData.data}` });
+          if (resultBase64) break;
+        } else {
+          const txt = await geminiRes.text();
+          lastErr = `${model} failed (${geminiRes.status}): ${txt}`;
+        }
+      } catch (e: any) {
+        lastErr = e.message;
       }
     }
-    return jsonRes({ error: 'No image output generated' }, 500);
+
+    if (resultBase64) {
+      return jsonRes({ stagedBase64: resultBase64, resultBase64 });
+    }
+    return jsonRes({ error: lastErr || 'No image output generated from Gemini' }, 500);
   }
 
   return jsonRes({ error: 'Endpoint not found' }, 404);

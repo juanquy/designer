@@ -10,8 +10,9 @@ export class GeminiService {
   private ai: GoogleGenAI | null = null;
 
   constructor() {
-    if (process.env.API_KEY) {
-        this.ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+    const key = process.env.GEMINI_API_KEY || process.env.API_KEY;
+    if (key) {
+        this.ai = new GoogleGenAI({ apiKey: key });
     }
   }
 
@@ -29,7 +30,7 @@ export class GeminiService {
     } catch (e) { return { elements: [] }; }
   }
 
-  private async createThumbnail(base64: string, maxDim: number = 512, quality: number = 0.6): Promise<string> {
+  private async createThumbnail(base64: string, maxDim: number = 1280, quality: number = 0.85): Promise<string> {
       return new Promise((resolve) => {
           const img = new Image();
           img.onload = () => {
@@ -53,20 +54,22 @@ export class GeminiService {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ base64Image })
             });
-            if (!response.ok) throw new Error("Backend Analysis Failed");
-            return this.mapAnalysisResult(await response.json());
-         } catch (e) { console.warn("Backend analysis failed", e); }
+            if (response.ok) {
+                const data = await response.json();
+                return this.mapAnalysisResult(data);
+            }
+         } catch (e) { console.warn("Backend analysis failed, using client fallback", e); }
       }
       return this.analyzeSceneStructureClient(base64Image);
   }
 
   // Client Fallback
   private async analyzeSceneStructureClient(base64Image: string): Promise<{ analysis: RoomAnalysis, layers: DesignLayer[] }> {
-        if (!this.ai) throw new Error("AI not initialized");
+        if (!this.ai) throw new Error("Gemini AI key missing");
         const thumbnail = await this.createThumbnail(base64Image, 1024, 0.85); 
         const prompt = `Analyze room geometry. Output JSON: { "room_type": "...", "elements": [{ "label": "Wall", "box_2d": [0,0,1000,1000] }] }`;
         const response = await this.ai.models.generateContent({
-          model: 'gemini-3-flash-preview',
+          model: 'gemini-2.5-flash',
           contents: [{ parts: [ { text: prompt }, { inlineData: { data: thumbnail.split(',')[1], mimeType: 'image/jpeg' } } ] }],
           config: { responseMimeType: "application/json" }
         });
@@ -83,17 +86,14 @@ export class GeminiService {
             const isStructure = ['wall', 'floor', 'ceiling', 'window', 'door', 'arch'].some(k => lowerLabel.includes(k));
             let [ymin, xmin, ymax, xmax] = el.box_2d || el.box_1000 || [0,0,0,0];
             
-            // ROBUST COORDINATE NORMALIZATION
-            // Detect if coordinates are 0-1 (float) or 0-1000 (int)
             const maxVal = Math.max(ymin, xmin, ymax, xmax);
-            const scale = maxVal > 1.5 ? 1000 : 1; // If values > 1.5, assume 1000 scale. Else assume 0-1.
+            const scale = maxVal > 1.5 ? 1000 : 1;
 
             const y1 = Math.max(0, Math.min(1, ymin / scale));
             const x1 = Math.max(0, Math.min(1, xmin / scale));
             const y2 = Math.max(0, Math.min(1, ymax / scale));
             const x2 = Math.max(0, Math.min(1, xmax / scale));
             
-            // Filter invalid boxes
             if (x2-x1 <= 0.001 || y2-y1 <= 0.001) return null;
             
             return {
@@ -115,7 +115,6 @@ export class GeminiService {
   }
 
   async renderFullScene(base64Image: string, layers: DesignLayer[], roomType: string, referenceImage?: string, maskImage?: string): Promise<string> {
-      // 1. Backend Route (Secure)
       if (USE_BACKEND) {
           const thumb = await this.createThumbnail(base64Image, 1280);
           let refThumb = referenceImage;
@@ -127,59 +126,81 @@ export class GeminiService {
               body: JSON.stringify({ base64Image: thumb, layers, roomType, referenceImage: refThumb, maskImage })
           });
           
-          if (!response.ok) {
-              const err = await response.json();
-              throw new Error(err.error || "Render failed");
+          if (response.ok) {
+              const data = await response.json();
+              if (data.resultBase64) return data.resultBase64;
           }
-          const data = await response.json();
-          return data.resultBase64;
       }
-      throw new Error("Backend unavailable");
-  }
-  
-  // Phase 2: Magic Wand
-  async segmentElement(base64Image: string, x: number, y: number): Promise<{ points: {x:number, y:number}[] }> {
-      if (USE_BACKEND) {
-          // CRITICAL FIX: Do NOT resize image for segmentation. 
-          // The click coordinates (x,y) correspond to the image dimensions on screen (which is the original base64).
-          // Resizing causes coordinate mismatch.
-          const response = await fetch(`${API_URL}/ai/segment`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ image: base64Image, click_x: Math.round(x), click_y: Math.round(y) })
-          });
-          if (!response.ok) throw new Error("Segmentation failed. Check object contrast.");
-          return await response.json();
-      }
-      return { points: [] };
+      return this.stageRoom(base64Image, [], { roomType, style: 'Modern', preferredColors: 'Neutral', updateAppliances: false, enhanceQuality: true, removeFurniture: false, lightingBrightness: '100%', lightingWarmth: 'Natural', addVirtualLighting: false, stagingFocus: 'FULL' }, false, 'STAGING', null, referenceImage);
   }
 
-  // --- PASS-THROUGHS ---
-  async detectRoomGroups(images: any[]) { return this.post('/detect-groups', { images }); }
-  async analyzeGroupSceneStructure(images: any[]) { return this.post('/analyze-group', { images }); }
-  async extractStyleDNA(base64Image: string) { 
-      const res = await this.post('/extract-dna', { base64Image }); 
-      return res?.dna || ""; 
-  }
   async stageRoom(base64Image: string, detectedProtectionList: string[], inputs: UserInputs, isVariation: boolean, mode: StagingMode, projectContext: any, referenceImage?: string, designDna?: string, layers?: DesignLayer[], layoutStrategy?: string, furnitureKit?: string, customInstruction?: string, negativePrompt?: string): Promise<string> {
       const thumb = await this.createThumbnail(base64Image, 1280);
       let refThumb = referenceImage;
       if (refThumb) refThumb = await this.createThumbnail(refThumb, 1280);
       
-      const res = await this.post('/stage', { 
-          base64Image: thumb, detectedProtectionList, inputs, isVariation, mode, 
-          projectContext, referenceImage: refThumb, designDna, layers, 
-          layoutStrategy, furnitureKit, customInstruction, negativePrompt 
-      });
-      return res.stagedBase64;
+      if (USE_BACKEND) {
+          try {
+              const res = await fetch(`${API_URL}/stage`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ 
+                      base64Image: thumb, detectedProtectionList, inputs, isVariation, mode, 
+                      projectContext, referenceImage: refThumb, designDna, layers, 
+                      layoutStrategy, furnitureKit, customInstruction, negativePrompt 
+                  })
+              });
+
+              if (res.ok) {
+                  const data = await res.json();
+                  if (data.stagedBase64) return data.stagedBase64;
+              } else {
+                  const errData = await res.json().catch(() => ({}));
+                  console.warn("Backend staging failed, switching to client generation:", errData.error || res.statusText);
+              }
+          } catch(e) {
+              console.warn("Backend fetch failed, switching to client generation", e);
+          }
+      }
+
+      // Client Fallback using GoogleGenAI SDK directly in browser
+      return this.stageRoomClient(thumb, detectedProtectionList, inputs, mode, customInstruction);
   }
   
-  private async post(endpoint: string, body: any) {
-      if (USE_BACKEND) {
-          const r = await fetch(`${API_URL}${endpoint}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-          if(r.ok) return await r.json();
+  private async stageRoomClient(base64Image: string, detectedProtectionList: string[], inputs: UserInputs, mode: StagingMode, customInstruction?: string): Promise<string> {
+      if (!this.ai) throw new Error("Gemini API key is required");
+      
+      let prompt = mode === 'DECLUTTER'
+          ? `Redesign this ${inputs?.roomType || 'room'} as a completely empty room. Remove all furniture, decorations, and items. Keep original flooring, walls, windows, ceiling as they are. Photorealistic.`
+          : `Task: Architectural Interior Photography Editing. Goal: Furnish this ${inputs?.roomType || 'room'} in a ${inputs?.style || 'Modern'} style. Colors: ${inputs?.preferredColors || 'Neutral'}. ${customInstruction || ''}`;
+
+      if (detectedProtectionList && detectedProtectionList.length > 0) {
+          prompt += ` IMMUTABLE ELEMENTS: ${detectedProtectionList.join(', ')}.`;
       }
-      return {};
+
+      const cleanBase64 = base64Image.includes(',') ? base64Image.split(',')[1] : base64Image;
+
+      const response = await this.ai.models.generateContent({
+          model: 'gemini-2.5-flash',
+          contents: [
+              {
+                  parts: [
+                      { inlineData: { data: cleanBase64, mimeType: 'image/jpeg' } },
+                      { text: prompt }
+                  ]
+              }
+          ]
+      });
+
+      const candidate = response.candidates?.[0];
+      if (candidate?.content?.parts) {
+          for (const part of candidate.content.parts) {
+              if (part.inlineData) {
+                  return `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
+              }
+          }
+      }
+      throw new Error("No image output returned from Gemini AI");
   }
 }
 
