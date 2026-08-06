@@ -1,5 +1,6 @@
 {
   "name": "designer",
+  "main": "worker.ts",
   "compatibility_date": "2024-09-23",
   "assets": {
     "directory": "./dist",
@@ -8,6 +9,8 @@
   "vars": {
     "API_KEY": "AIzaSyCh1GHE7vsgNgIH-fk44T2krH6k8CRAv9o",
     "GEMINI_API_KEY": "AIzaSyCh1GHE7vsgNgIH-fk44T2krH6k8CRAv9o",
-    "VITE_API_URL": "https://designer.freshbeats.ai/api"
+    "VITE_API_URL": "/api",
+    "STRIPE_SECRET_KEY": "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",
+    "STRIPE_WEBHOOK_SECRET": "whsec_9ip2BDLMdC6Vd0KRrEdxBPyEFK7r9RMT"
   }
 }
