@@ -273,6 +273,33 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({ image, userCredits, 
 
         ctx.setTransform(scale, 0, 0, scale, offset.x, offset.y);
         ctx.drawImage(img, 0, 0);
+
+        // DRAW 3D PERSPECTIVE GRID OVERLAY
+        if (snapToGrid) {
+            ctx.save();
+            ctx.strokeStyle = 'rgba(99, 102, 241, 0.25)';
+            ctx.lineWidth = 1 / scale;
+            ctx.setLineDash([4 / scale, 4 / scale]);
+            
+            const horizonY = img.height * 0.45;
+            const vanishingX = img.width * 0.5;
+
+            // Horizon line
+            ctx.beginPath();
+            ctx.moveTo(0, horizonY);
+            ctx.lineTo(img.width, horizonY);
+            ctx.stroke();
+
+            // Radial perspective lines radiating from vanishing point to floor plane
+            for (let i = 0; i <= 10; i++) {
+                const targetX = (img.width / 10) * i;
+                ctx.beginPath();
+                ctx.moveTo(vanishingX, horizonY);
+                ctx.lineTo(targetX, img.height);
+                ctx.stroke();
+            }
+            ctx.restore();
+        }
         
         layers.forEach(layer => {
             if (layer.isVisible === false) return; 

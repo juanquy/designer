@@ -399,17 +399,19 @@ async function handleApiRoute(path: string, request: Request, env: Env): Promise
     const base64Image = body.base64Image || '';
     const cleanBase64 = base64Image.includes(',') ? base64Image.split(',')[1] : base64Image;
 
-    const prompt = `Analyze this real estate image for virtual staging.
-    1. CLASSIFY ROOM TYPE: Choose exactly ONE from this list: [Living Room, Kitchen, Dining Room, Bedroom, Bathroom, Home Office, Empty Room].
-    2. DETECT STRUCTURE: Identify Walls, Floor, Ceiling, Windows, Doors, Built-in Cabinets.
+    const prompt = `Perform 3D Architectural Spatial Geometry Analysis on this real estate image for high-end virtual staging.
+    1. CLASSIFY ROOM TYPE: Choose exactly ONE from [Living Room, Kitchen, Dining Room, Bedroom, Bathroom, Home Office, Sunroom, Empty Room].
+    2. 3D STRUCTURE & SURFACE PLANES: Identify Main Wall, Left Wall, Right Wall, Floor Plane, Ceiling Plane, Windows, Exterior Glass Doors, Fireplaces, Archways.
     Return JSON:
     {
-      "room_type": "Kitchen",
+      "room_type": "Living Room",
       "elements": [
-        { "label": "Cabinet", "box_2d": [0, 0, 500, 500] }
+        { "label": "Back Wall", "box_2d": [0, 0, 800, 1000] },
+        { "label": "Hardwood Floor Plane", "box_2d": [600, 0, 1000, 1000] },
+        { "label": "Window Exterior Light Source", "box_2d": [100, 100, 600, 400] }
       ]
     }
-    NOTE: Coordinates are scaled 0-1000.`;
+    NOTE: Coordinates are 0-1000 bounding boxes [ymin, xmin, ymax, xmax].`;
 
     const geminiRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`, {
       method: 'POST',

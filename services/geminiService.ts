@@ -63,26 +63,38 @@ export class GeminiService {
               if (attr.brand || attr.colorName) detail += `Color/Brand: ${attr.brand || ''} ${attr.colorName || ''}. `;
               if (attr.colorHex) detail += `Hex Color: ${attr.colorHex}. `;
               if (attr.finish) detail += `Finish: ${attr.finish}. `;
+              if (l.points && l.points.length > 0) {
+                  const ptsStr = l.points.map(p => `(${Math.round(p.x*100)}%, ${Math.round(p.y*100)}%)`).join(' -> ');
+                  detail += `Surface Polygon: [${ptsStr}]. `;
+              }
               structurePrompts.push(detail.trim());
           } else {
               let detail = `${l.name} (${attr.objectType || l.prompt || 'Furniture'})`;
-              if (l.box) {
-                  detail += ` positioned at bounding region x:${Math.round(l.box.x*100)}%, y:${Math.round(l.box.y*100)}%, w:${Math.round(l.box.width*100)}%, h:${Math.round(l.box.height*100)}%`;
+              if (l.points && l.points.length > 0) {
+                  const ptsStr = l.points.map(p => `(${Math.round(p.x*100)}%, ${Math.round(p.y*100)}%)`).join(' -> ');
+                  detail += ` positioned along 3D perspective surface polygon [${ptsStr}] matching floor/wall plane tilt and vanishing point perspective`;
+              } else if (l.box) {
+                  detail += ` positioned at 3D region x:${Math.round(l.box.x*100)}%, y:${Math.round(l.box.y*100)}%, w:${Math.round(l.box.width*100)}%, h:${Math.round(l.box.height*100)}%`;
               }
               if (attr.referenceImage) {
-                  detail += ` (cloning style & texture from attached reference photo)`;
+                  detail += ` (cloning exact style, material & texture from attached reference photo)`;
               }
               assetPrompts.push(detail);
           }
       });
 
-      let customInstruction = `Task: High-End Architectural Virtual Staging & Interior Editing for ${roomType}.\n`;
+      let customInstruction = `Task: High-End Architectural Virtual Staging & 3D Interior Editing for ${roomType}.\n`;
       if (structurePrompts.length > 0) {
           customInstruction += `[ROOM MATERIALS & SURFACES]:\n- ${structurePrompts.join('\n- ')}\n`;
       }
       if (assetPrompts.length > 0) {
           customInstruction += `[FURNITURE & ASSETS DEPLOYMENT]:\n- ${assetPrompts.join('\n- ')}\n`;
       }
+      
+      customInstruction += `[3D SPATIAL GEOMETRY & PHOTOREALISTIC LIGHTING DIRECTIVES]:\n`;
+      customInstruction += `- Horizon & Vanishing Point: Scale all added furniture proportionally with camera focal depth and distance from the viewer.\n`;
+      customInstruction += `- Natural Light & Contact Shadows: Cast realistic soft contact shadows and ambient occlusion beneath all furniture legs matching light entering from windows and doors.\n`;
+      customInstruction += `- Immutable Architectural Preservation: 100% preserve existing window frames, glass reflections, exterior outdoor views, moldings, archways, wall sockets, and floor seams.\n`;
 
       return { customInstruction, referenceImages };
   }
