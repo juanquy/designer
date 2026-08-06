@@ -238,13 +238,15 @@ export class GeminiService {
            ? `Redesign this ${inputs?.roomType || 'room'} as a completely empty room. Remove all furniture, decorations, and items. Keep original flooring, walls, windows, doors, closet entries, ceiling as they are. Photorealistic.`
            : `Task: Professional Architectural Virtual Staging for ${inputs?.roomType || 'room'}. Goal: Furnish this space in a ${inputs?.style || 'Modern'} style with ${inputs?.preferredColors || 'Neutral'} color palette. ${customInstruction || ''}`;
 
-       prompt += `\n[STRICT ARCHITECTURAL PRESERVATION RULES & CLEARANCE]:\n`;
-       prompt += `1. DO NOT OBSTRUCT DOORS OR WINDOWS: Never place wardrobes, cabinets, bookcases, or tall furniture in front of or overlapping any doors, doorways, closet doors, louvered doors, windows, sliding glass doors, or archways. Leave clear walking access to all doors.\n`;
-       prompt += `2. IMMUTABLE DOORWAYS & TRIM: All doors (including louvered doors, entry doors, handles, knobs, doorframes, and trim) MUST remain 100% visible, fully accessible, and completely unaltered in their exact original position.\n`;
-       prompt += `3. ROOM GEOMETRY & STRUCTURE: Do NOT alter, remove, add, or move any walls, corners, ceiling fans, light fixtures, vents, or architectural moldings. Keep room dimensions and perspective 100% identical to the source image.\n`;
+       prompt += `\n[CRITICAL ARCHITECTURAL & WINDOW SCENERY PRESERVATION MANDATE]:\n`;
+       prompt += `1. DO NOT ERASE OR PAINT OVER DOORS: Every door in the source photo (including louvered closet doors, entry doors, panel doors, glass doors, handles, knobs, doorframes, and trim) MUST BE PRESERVED 100% UNCHANGED IN ITS EXACT POSITION. Do NOT paint over doors with a blank wall or replace them with drywall.\n`;
+       prompt += `2. NO OBSTRUCTING DOORS: Do NOT place wardrobes, armoires, high cabinets, or tall furniture blocking, covering, or overlapping any door or doorway.\n`;
+       prompt += `3. 100% WINDOW GLASS & OUTDOOR VIEW PRESERVATION: Look closely through all window glass panes in the source photo. The exact real-world outdoor background, exterior buildings, brick facades, trees, sky, and scenery visible through the window glass MUST BE PRESERVED 100% UNCHANGED. Do NOT swap, blur, or replace the exterior view with a generic skyline or fake background.\n`;
+       prompt += `4. PRESERVE WINDOW FRAMES & ARCHITECTURAL TRIM: All windows, window frames, mullions, casings, baseboards, crown moldings, ceiling fans, and vents MUST remain in their exact original location.\n`;
+       prompt += `5. ONLY STAGE FURNITURE ON THE FLOOR: You are strictly authorized to place movable furniture (bed, rug, nightstands, lamps, chairs) onto the floor area. Do NOT remove or modify any structural wall elements, doors, or window backgrounds.\n`;
 
        if (detectedProtectionList && detectedProtectionList.length > 0) {
-           prompt += `4. IMMUTABLE ARCHITECTURAL ELEMENTS TO PRESERVE: ${detectedProtectionList.join(', ')}.\n`;
+           prompt += `6. DETECTED ARCHITECTURAL ANCHORS TO PRESERVE: ${detectedProtectionList.join(', ')}.\n`;
        }
 
       const cleanBase64 = base64Image.includes(',') ? base64Image.split(',')[1] : base64Image;
