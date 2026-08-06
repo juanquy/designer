@@ -185,6 +185,13 @@ export class GeminiService {
       let refThumb = referenceImage;
       if (refThumb) refThumb = await this.createThumbnail(refThumb, 1280);
       
+      // Fast Client Browser Direct Staging
+      try {
+          return await this.stageRoomClient(thumb, detectedProtectionList, inputs, mode, customInstruction);
+      } catch(clientErr: any) {
+          console.warn("Client SDK staging failed, trying serverless worker fallback:", clientErr);
+      }
+
       if (USE_BACKEND) {
           try {
               const res = await fetch(`${API_URL}/stage`, {
@@ -200,16 +207,12 @@ export class GeminiService {
               if (res.ok) {
                   const data = await res.json();
                   if (data.stagedBase64) return data.stagedBase64;
-              } else {
-                  const errData = await res.json().catch(() => ({}));
-                  console.warn("Backend staging failed, switching to client generation:", errData.error || res.statusText);
               }
           } catch(e) {
-              console.warn("Backend fetch failed, switching to client generation", e);
+              console.warn("Backend fetch failed", e);
           }
       }
 
-      // Client Fallback using GoogleGenAI SDK directly in browser
       return this.stageRoomClient(thumb, detectedProtectionList, inputs, mode, customInstruction);
   }
   
