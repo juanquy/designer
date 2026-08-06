@@ -7,6 +7,7 @@
   },
   "vars": {
     "API_KEY": "AIzaSyCh1GHE7vsgNgIH-fk44T2krH6k8CRAv9o",
-    "GEMINI_API_KEY": "AIzaSyCh1GHE7vsgNgIH-fk44T2krH6k8CRAv9o"
+    "GEMINI_API_KEY": "AIzaSyCh1GHE7vsgNgIH-fk44T2krH6k8CRAv9o",
+    "VITE_API_URL": "https://designer.freshbeats.ai/api"
   }
 }
