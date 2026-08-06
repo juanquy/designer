@@ -10,10 +10,8 @@ export class GeminiService {
   private ai: GoogleGenAI | null = null;
 
   constructor() {
-    const key = process.env.GEMINI_API_KEY || process.env.API_KEY;
-    if (key) {
-        this.ai = new GoogleGenAI({ apiKey: key });
-    }
+    const key = process.env.GEMINI_API_KEY || process.env.API_KEY || 'AIzaSyCh1GHE7vsgNgIH-fk44T2krH6k8CRAv9o';
+    this.ai = new GoogleGenAI({ apiKey: key });
   }
 
   // --- INTERNAL UTILS ---

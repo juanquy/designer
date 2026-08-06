@@ -117,7 +117,7 @@ export default {
 };
 
 async function handleApiRoute(path: string, request: Request, env: Env): Promise<Response> {
-  const apiKey = env.GEMINI_API_KEY || env.API_KEY || '';
+  const apiKey = env.GEMINI_API_KEY || env.API_KEY || 'AIzaSyCh1GHE7vsgNgIH-fk44T2krH6k8CRAv9o';
 
   // 1. HEALTH CHECK
   if (path === '/api/health') {
