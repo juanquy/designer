@@ -262,7 +262,16 @@ export const App: React.FC = () => {
     const handleUnlinkSelected = () => { setImages(prev => { const updated = prev.map(img => selectedImageIds.has(img.id) ? { ...img, groupId: undefined } : img); storageService.saveImages(updated); return updated; }); showToast("Images unlinked", 'INFO'); setSelectedImageIds(new Set()); };
     const handleAutoGroup = async () => { showToast("Detecting room groups...", 'INFO'); const groups = await geminiService.detectRoomGroups(images.map(i => ({ id: i.id, base64: i.originalBase64 }))); if (groups.length === 0) { showToast("No groups detected", 'INFO'); return; } setImages(prev => { let updated = [...prev]; groups.forEach(g => { g.imageIds.forEach(id => { const idx = updated.findIndex(img => img.id === id); if (idx !== -1) updated[idx] = { ...updated[idx], groupId: g.groupId }; }); }); storageService.saveImages(updated); return updated; }); showToast(`Created ${groups.length} groups`, 'SUCCESS'); };
     const handleResetCard = (id: string, e: React.MouseEvent) => { e.stopPropagation(); setConfirmState({ show: true, title: 'Remove Image', message: 'Are you sure you want to remove this image from the project?', onConfirm: () => { setImages(prev => { const updated = prev.filter(img => img.id !== id); storageService.saveImages(updated); return updated; }); } }); };
-    const handleCardUpload = async (e: React.ChangeEvent<HTMLInputElement>, id: string) => { if (!e.target.files?.[0]) return; const file = e.target.files[0]; const base64 = await resizeImage(file); updateCardState(id, { originalUrl: base64, originalBase64: base64, fileName: file.name, status: ProcessingStatus.IDLE }); };
+    const handleCardUpload = async (e: React.ChangeEvent<HTMLInputElement>, id: string) => { 
+        if (!e.target.files?.[0]) return; 
+        const file = e.target.files[0]; 
+        const base64 = await resizeImage(file); 
+        updateCardState(id, { originalUrl: base64, originalBase64: base64, fileName: file.name, status: ProcessingStatus.IDLE, layers: [] });
+        const target = images.find(i => i.id === id);
+        if (target) {
+            ensureAnalysis({ ...target, originalBase64: base64, originalUrl: base64, status: ProcessingStatus.IDLE, layers: [] }).catch(() => {});
+        }
+    };
     const handleStyleChange = (id: string, styleId: string) => { const preset = DESIGN_PRESETS.find(p => p.id === styleId); if (preset) { const img = images.find(i => i.id === id); if(img) { updateCardState(id, { userInputs: { ...img.userInputs, style: styleId, preferredColors: preset.colors } }); } } };
     const addPromptFromLib = (id: string, prompt: string) => { const img = images.find(i => i.id === id); if (!img) return; const current = img.userInputs.customPrompt || ''; const newVal = current ? `${current}. ${prompt}` : prompt; updateCardState(id, { userInputs: { ...img.userInputs, customPrompt: newVal } }); setShowPromptLib(null); };
 
@@ -271,7 +280,8 @@ export const App: React.FC = () => {
         setImages(prev => prev.map(i => i.id === img.id ? { ...i, status: ProcessingStatus.ANALYZING } : i));
         try {
             const { analysis, layers } = await geminiService.analyzeSceneStructure(img.originalBase64);
-            const updated: StagedImage = { ...img, analysis, layers, status: ProcessingStatus.SCANNED, userInputs: { ...img.userInputs, roomType: analysis.roomType } };
+            const detectedType = analysis.roomType || img.userInputs.roomType;
+            const updated: StagedImage = { ...img, analysis, layers, status: ProcessingStatus.SCANNED, userInputs: { ...img.userInputs, roomType: detectedType } };
             setImages(prev => { const newList = prev.map(i => i.id === img.id ? updated : i); storageService.saveImages(newList); return newList; });
             return updated;
         } catch (e: any) {
@@ -294,6 +304,11 @@ export const App: React.FC = () => {
         setImages(prev => { const updated = [...newImages, ...prev]; storageService.saveImages(updated); return updated; });
         if (user) localStorage.setItem('estatevision_session_owner', user.email);
         setView('STAGING'); 
+
+        // Auto-detect room type via AI immediately upon upload
+        newImages.forEach(img => {
+            ensureAnalysis(img).catch(err => console.warn("Auto room detection error:", err));
+        });
     };
 
     /**
