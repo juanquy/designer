@@ -202,6 +202,44 @@ export class GeminiService {
       }
       throw new Error("No image output returned from Gemini AI");
   }
+
+  async detectRoomGroups(images: any[]): Promise<{ groupId: string; imageIds: string[] }[]> {
+      const res = await this.post('/detect-groups', { images });
+      return res?.groups || [];
+  }
+
+  async analyzeGroupSceneStructure(images: any[]) {
+      return this.post('/analyze-group', { images });
+  }
+
+  async extractStyleDNA(base64Image: string): Promise<string> {
+      const res = await this.post('/extract-dna', { base64Image });
+      return res?.dna || "Modern Neutral Design DNA";
+  }
+
+  async segmentElement(base64Image: string, x: number, y: number): Promise<{ points: {x:number, y:number}[] }> {
+      if (USE_BACKEND) {
+          try {
+              const response = await fetch(`${API_URL}/ai/segment`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ image: base64Image, click_x: Math.round(x), click_y: Math.round(y) })
+              });
+              if (response.ok) return await response.json();
+          } catch(e) {}
+      }
+      return { points: [] };
+  }
+
+  private async post(endpoint: string, body: any) {
+      if (USE_BACKEND) {
+          try {
+              const r = await fetch(`${API_URL}${endpoint}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+              if(r.ok) return await r.json();
+          } catch(e) {}
+      }
+      return {};
+  }
 }
 
 export const geminiService = new GeminiService();

@@ -458,13 +458,38 @@ async function handleApiRoute(path: string, request: Request, env: Env): Promise
       prompt += ` IMMUTABLE ELEMENTS: ${detectedProtectionList.join(', ')}.`;
     }
 
-    const models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'imagen-3.0-generate-002'];
+    const modelConfigs = [
+      { name: 'imagen-3.0-generate-002', type: 'imagen' },
+      { name: 'gemini-2.5-flash', type: 'gemini' },
+      { name: 'gemini-2.0-flash', type: 'gemini' },
+      { name: 'gemini-3-flash-preview', type: 'gemini' }
+    ];
     let resultBase64 = '';
     let lastErr = '';
 
-    for (const model of models) {
+    for (const modelConfig of modelConfigs) {
       try {
-        const geminiRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, {
+        if (modelConfig.type === 'imagen') {
+          const imagenRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=${apiKey}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              instances: [{ prompt: prompt, image: { bytesBase64Encoded: cleanBase64 } }],
+              parameters: { sampleCount: 1, outputMimeType: "image/jpeg" }
+            })
+          });
+
+          if (imagenRes.ok) {
+            const data: any = await imagenRes.json();
+            const b64 = data.predictions?.[0]?.bytesBase64Encoded;
+            if (b64) {
+              resultBase64 = `data:image/jpeg;base64,${b64}`;
+              break;
+            }
+          }
+        }
+
+        const geminiRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelConfig.name}:generateContent?key=${apiKey}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -491,7 +516,7 @@ async function handleApiRoute(path: string, request: Request, env: Env): Promise
           if (resultBase64) break;
         } else {
           const txt = await geminiRes.text();
-          lastErr = `${model} failed (${geminiRes.status}): ${txt}`;
+          lastErr = `${modelConfig.name} failed (${geminiRes.status}): ${txt}`;
         }
       } catch (e: any) {
         lastErr = e.message;
