@@ -6,6 +6,7 @@
     "not_found_handling": "single-page-application"
   },
   "vars": {
-    "API_KEY": "<your-gemini-api-key>"
+    "API_KEY": "AIzaSyCh1GHE7vsgNgIH-fk44T2krH6k8CRAv9o",
+    "GEMINI_API_KEY": "AIzaSyCh1GHE7vsgNgIH-fk44T2krH6k8CRAv9o"
   }
 }
