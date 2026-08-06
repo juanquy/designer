@@ -113,7 +113,7 @@ export class GeminiService {
         const thumbnail = await this.createThumbnail(base64Image, 1024, 0.85); 
         const prompt = `Analyze room geometry. Output JSON: { "room_type": "...", "elements": [{ "label": "Wall", "box_2d": [0,0,1000,1000] }] }`;
         const response = await this.ai.models.generateContent({
-          model: 'gemini-2.5-flash',
+          model: 'gemini-3-flash-preview',
           contents: [{ parts: [ { text: prompt }, { inlineData: { data: thumbnail.split(',')[1], mimeType: 'image/jpeg' } } ] }],
           config: { responseMimeType: "application/json" }
         });
@@ -228,28 +228,37 @@ export class GeminiService {
       }
 
       const cleanBase64 = base64Image.includes(',') ? base64Image.split(',')[1] : base64Image;
+      const modelsToTry = ['gemini-2.5-flash-image', 'gemini-3.1-flash-image', 'gemini-2.0-flash', 'gemini-3-flash-preview'];
+      let lastError = '';
 
-      const response = await this.ai.models.generateContent({
-          model: 'gemini-2.5-flash',
-          contents: [
-              {
-                  parts: [
-                      { inlineData: { data: cleanBase64, mimeType: 'image/jpeg' } },
-                      { text: prompt }
+      for (const m of modelsToTry) {
+          try {
+              const response = await this.ai.models.generateContent({
+                  model: m,
+                  contents: [
+                      {
+                          parts: [
+                              { inlineData: { data: cleanBase64, mimeType: 'image/jpeg' } },
+                              { text: prompt }
+                          ]
+                      }
                   ]
-              }
-          ]
-      });
+              });
 
-      const candidate = response.candidates?.[0];
-      if (candidate?.content?.parts) {
-          for (const part of candidate.content.parts) {
-              if (part.inlineData) {
-                  return `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
+              const candidate = response.candidates?.[0];
+              if (candidate?.content?.parts) {
+                  for (const part of candidate.content.parts) {
+                      if (part.inlineData) {
+                          return `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
+                      }
+                  }
               }
+          } catch(err: any) {
+              lastError = err.message || String(err);
           }
       }
-      throw new Error("No image output returned from Gemini AI");
+
+      throw new Error(lastError || "No image output returned from Gemini AI");
   }
 
   async detectRoomGroups(images: any[]): Promise<{ groupId: string; imageIds: string[] }[]> {
