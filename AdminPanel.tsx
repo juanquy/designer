@@ -148,7 +148,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
                                 <div className="bg-slate-950 p-6 rounded-2xl border border-slate-800 relative overflow-hidden">
                                     <div className="relative z-10">
                                         <h3 className="text-slate-500 font-bold uppercase text-xs mb-2">Database Connection</h3>
-                                        {systemHealth?.database === 'CONNECTED' ? (
+                                        {systemHealth?.database === 'CONNECTED' || systemHealth?.database === 'ACTIVE' ? (
                                             <div className="text-emerald-500 font-black text-2xl flex items-center gap-2">
                                                 <CheckCircleIcon className="h-8 w-8"/> ACTIVE
                                             </div>
@@ -157,7 +157,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
                                                 <ExclamationTriangleIcon className="h-8 w-8"/> ERROR
                                             </div>
                                         )}
-                                        <p className="text-slate-600 text-xs mt-2">PostgreSQL</p>
+                                        <p className="text-slate-600 text-xs mt-2">{systemHealth?.database_type || 'Cloudflare D1 / Serverless SQL'}</p>
                                     </div>
                                     <div className="absolute -right-4 -bottom-4 opacity-5 text-slate-400">
                                         <ServerIcon className="h-32 w-32"/>

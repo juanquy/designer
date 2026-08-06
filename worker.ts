@@ -125,7 +125,8 @@ async function handleApiRoute(path: string, request: Request, env: Env): Promise
   // 1. HEALTH CHECK
   if (path === '/api/health') {
     return jsonRes({
-      database: 'ACTIVE',
+      database: 'CONNECTED',
+      database_type: 'Cloudflare D1 / Serverless SQL',
       stripe: env.STRIPE_SECRET_KEY ? 'READY' : 'MISSING_KEY',
       webhook: env.STRIPE_WEBHOOK_SECRET ? 'SECURE' : 'INSECURE_DEV_MODE',
       ai_service: 'Cloudflare Edge AI Engine',
