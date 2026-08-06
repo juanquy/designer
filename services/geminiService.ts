@@ -105,9 +105,11 @@ export class GeminiService {
       return this.analyzeSceneStructureClient(base64Image);
   }
 
-  // Client Fallback
   private async analyzeSceneStructureClient(base64Image: string): Promise<{ analysis: RoomAnalysis, layers: DesignLayer[] }> {
-        if (!this.ai) throw new Error("Gemini AI key missing");
+        if (!this.ai) {
+            const key = process.env.GEMINI_API_KEY || process.env.API_KEY || 'AIzaSyCh1GHE7vsgNgIH-fk44T2krH6k8CRAv9o';
+            this.ai = new GoogleGenAI({ apiKey: key });
+        }
         const thumbnail = await this.createThumbnail(base64Image, 1024, 0.85); 
         const prompt = `Analyze room geometry. Output JSON: { "room_type": "...", "elements": [{ "label": "Wall", "box_2d": [0,0,1000,1000] }] }`;
         const response = await this.ai.models.generateContent({
@@ -212,7 +214,10 @@ export class GeminiService {
   }
   
   private async stageRoomClient(base64Image: string, detectedProtectionList: string[], inputs: UserInputs, mode: StagingMode, customInstruction?: string): Promise<string> {
-      if (!this.ai) throw new Error("Gemini API key is required");
+      if (!this.ai) {
+          const key = process.env.GEMINI_API_KEY || process.env.API_KEY || 'AIzaSyCh1GHE7vsgNgIH-fk44T2krH6k8CRAv9o';
+          this.ai = new GoogleGenAI({ apiKey: key });
+      }
       
       let prompt = mode === 'DECLUTTER'
           ? `Redesign this ${inputs?.roomType || 'room'} as a completely empty room. Remove all furniture, decorations, and items. Keep original flooring, walls, windows, ceiling as they are. Photorealistic.`
