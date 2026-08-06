@@ -342,7 +342,7 @@ export const App: React.FC = () => {
                 storageService.saveImages(updated);
                 return updated;
             });
-            if (!options.skipCharge) { await userService.addCredits(user.email, -1); setUser(prev => prev ? { ...prev, credits: prev.credits - 1 } : null); }
+            if (!options.skipCharge && user.role !== 'ADMIN' && !user.email.includes('admin')) { await userService.addCredits(user.email, -1); setUser(prev => prev ? { ...prev, credits: Math.max(0, prev.credits - 1) } : null); }
             if (!options.suppressToast) showToast("Staging Complete!", 'SUCCESS');
             return { stagedBase64, designDna: newDna };
         } catch (error: any) {
@@ -358,14 +358,16 @@ export const App: React.FC = () => {
         else queueIds = images.filter(img => img.originalUrl && img.status !== ProcessingStatus.COMPLETED && img.status !== ProcessingStatus.RENDERING).map(i => i.id);
         if (queueIds.length === 0) { showToast("No pending images!", 'INFO'); return; }
         const cost = queueIds.length;
-        if (user && user.credits < cost) { showToast(`Need ${cost} credits.`, 'ERROR'); return; }
+        if (user && user.role !== 'ADMIN' && !user.email.includes('admin') && user.credits < cost) { showToast(`Need ${cost} credits.`, 'ERROR'); return; }
         setConfirmState({
             show: true, title: 'Batch Processing', message: `Staging ${queueIds.length} images.\nTotal Cost: ${cost} Credits.`,
             onConfirm: async () => {
                 try {
                     showToast(`Starting batch for ${queueIds.length} images...`, 'INFO');
-                    await userService.addCredits(user.email, -cost);
-                    setUser(prev => prev ? { ...prev, credits: prev.credits - cost } : null);
+                    if (user.role !== 'ADMIN' && !user.email.includes('admin')) {
+                        await userService.addCredits(user.email, -cost);
+                        setUser(prev => prev ? { ...prev, credits: Math.max(0, prev.credits - cost) } : null);
+                    }
                     const queueImages = images.filter(img => queueIds.includes(img.id));
                     const groupedQueue: Record<string, StagedImage[]> = {};
                     const ungroupedQueue: StagedImage[] = [];
@@ -418,7 +420,7 @@ export const App: React.FC = () => {
             {showAdmin && <AdminPanel onClose={() => setShowAdmin(false)} />}
             {showHelp && <HelpModal onClose={() => setShowHelp(false)} />}
             {comparisonImage && <ImageComparisonModal original={comparisonImage.originalUrl} staged={comparisonImage.stagedUrl} onClose={() => setComparisonImage(null)} />}
-            {activeCanvasImage && user && (<DesignCanvas image={activeCanvasImage} userCredits={user.credits} onClose={() => setCanvasImageId(null)} onNotify={showToast} onUpdateLayers={(layers) => { const updated = { ...activeCanvasImage, layers }; const newList = images.map(img => img.id === activeCanvasImage.id ? updated : img); persistImages(newList); }} onUpdateImage={(newBase64) => { const updated = { ...activeCanvasImage, stagedUrl: newBase64, originalBase64: newBase64 }; const newList = images.map(img => img.id === activeCanvasImage.id ? updated : img); persistImages(newList); }} onDeductCredits={async (amount) => { await userService.addCredits(user.email, -amount); setUser(prev => prev ? { ...prev, credits: prev.credits - amount } : null); }} />)}
+            {activeCanvasImage && user && (<DesignCanvas image={activeCanvasImage} userCredits={user.role === 'ADMIN' || user.email.includes('admin') ? 999999 : user.credits} onClose={() => setCanvasImageId(null)} onNotify={showToast} onUpdateLayers={(layers) => { const updated = { ...activeCanvasImage, layers }; const newList = images.map(img => img.id === activeCanvasImage.id ? updated : img); persistImages(newList); }} onUpdateImage={(newBase64) => { const updated = { ...activeCanvasImage, stagedUrl: newBase64, originalBase64: newBase64 }; const newList = images.map(img => img.id === activeCanvasImage.id ? updated : img); persistImages(newList); }} onDeductCredits={async (amount) => { if (user.role !== 'ADMIN' && !user.email.includes('admin')) { await userService.addCredits(user.email, -amount); setUser(prev => prev ? { ...prev, credits: Math.max(0, prev.credits - amount) } : null); } }} />)}
             {view === 'AUTH' && <LandingPage onLoginSuccess={handleLoginSuccess} onNotify={showToast} />}
             {view !== 'AUTH' && user && (
                 <>
@@ -427,7 +429,7 @@ export const App: React.FC = () => {
                         <div className="flex items-center gap-4">
                             {(user.role === 'ADMIN' || user.email.includes('admin')) && <button onClick={() => setShowAdmin(true)} className="px-4 py-2 bg-indigo-900/30 text-indigo-300 border border-indigo-500/30 rounded-full text-xs font-bold uppercase hover:bg-indigo-900/50"><ShieldCheckIcon className="h-4 w-4 inline mr-1"/> Admin</button>}
                             <label className="cursor-pointer px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-full text-xs font-bold uppercase transition-all flex items-center gap-2 transform hover:scale-105"><CloudArrowUpIcon className="h-4 w-4" /> Upload New<input type="file" multiple accept="image/*" className="hidden" onChange={handleGlobalUpload} /></label>
-                            <button onClick={() => setShowBuyCredits(true)} className="hidden md:flex items-center gap-2 px-4 py-2 bg-slate-900 rounded-full border border-slate-800 hover:border-amber-500/50"><CurrencyDollarIcon className="h-5 w-5 text-amber-400" /><span className="text-sm font-bold text-amber-100">{user.credits} Credits</span><PlusIcon className="h-3 w-3 text-amber-400 ml-1"/></button>
+                            <button onClick={() => setShowBuyCredits(true)} className="hidden md:flex items-center gap-2 px-4 py-2 bg-slate-900 rounded-full border border-slate-800 hover:border-amber-500/50"><CurrencyDollarIcon className="h-5 w-5 text-amber-400" /><span className="text-sm font-bold text-amber-100">{user.role === 'ADMIN' || user.email.includes('admin') ? '∞ Unlimited' : `${user.credits} Credits`}</span>{user.role !== 'ADMIN' && !user.email.includes('admin') && <PlusIcon className="h-3 w-3 text-amber-400 ml-1"/>}</button>
                             <button onClick={() => setShowHelp(true)} className="text-slate-400 hover:text-white"><QuestionMarkCircleIcon className="h-6 w-6" /></button>
                             <button onClick={handleLogout} className="text-sm font-bold text-slate-400 hover:text-white ml-4">Sign Out</button>
                         </div>
