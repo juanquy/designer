@@ -482,7 +482,35 @@ export const App: React.FC = () => {
                                                     <div className="flex items-center gap-2 mb-2"><div className={`h-1.5 w-1.5 rounded-full ${img.status === ProcessingStatus.ANALYZING ? 'bg-amber-500 animate-ping' : img.status === ProcessingStatus.SCANNED ? 'bg-emerald-500' : img.status === ProcessingStatus.IDLE ? 'bg-blue-500' : 'bg-slate-600'}`}></div><span className={`text-[10px] font-bold uppercase tracking-widest ${img.status === ProcessingStatus.ANALYZING ? 'text-amber-500' : img.status === ProcessingStatus.SCANNED ? 'text-emerald-500' : img.status === ProcessingStatus.IDLE ? 'text-blue-500' : 'text-slate-500'}`}>{img.status === ProcessingStatus.ANALYZING ? 'Analyzing Structure...' : img.status === ProcessingStatus.SCANNED ? 'AI Analysis Complete' : 'Ready'}</span></div>
                                                     <div className="mb-2"><label className="text-[9px] font-bold text-slate-600 uppercase mb-2 block tracking-wider">Room Type</label><select className="w-full bg-slate-900 border border-slate-800 rounded-lg p-3 text-sm text-white focus:border-indigo-500 outline-none transition-colors cursor-pointer" value={img.userInputs.roomType} onChange={(e) => updateCardState(img.id, { userInputs: { ...img.userInputs, roomType: e.target.value } })}>{ROOM_CATEGORIES.map(group => (<optgroup key={group.category} label={group.category} className="bg-slate-900 text-slate-400 font-bold">{group.types.map(type => (<option key={type} value={type} className="text-white font-normal">{type}</option>))}</optgroup>))}</select></div>
                                                     <div className="mb-2"><label className="text-[9px] font-bold text-slate-600 uppercase mb-2 block tracking-wider">Design Style</label><select className="w-full bg-slate-900 border border-slate-800 rounded-lg p-3 text-sm text-white focus:border-indigo-500 outline-none cursor-pointer" value={DESIGN_PRESETS.find(p => p.label === img.userInputs.style)?.id || 'modern'} onChange={(e) => handleStyleChange(img.id, e.target.value)}>{DESIGN_PRESETS.map(preset => (<option key={preset.id} value={preset.id}>{preset.label}</option>))}</select></div>
-                                                    <div className="mb-2"><label className="text-[9px] font-bold text-slate-600 uppercase mb-2 block tracking-wider">AI Instructions</label><textarea className="w-full bg-slate-900 border border-slate-800 rounded-lg p-3 text-sm text-white outline-none focus:border-indigo-500 resize-none h-20" placeholder="Add specific details..." value={img.userInputs.customPrompt || ''} onChange={(e) => updateCardState(img.id, { userInputs: { ...img.userInputs, customPrompt: e.target.value } })}/></div>
+                                                    <div className="mb-2">
+                                                        <div className="flex justify-between items-center mb-1">
+                                                            <label className="text-[9px] font-bold text-slate-600 uppercase block tracking-wider">AI Instructions</label>
+                                                            <button onClick={() => setShowPromptLib(showPromptLib === img.id ? null : img.id)} className="text-[10px] font-bold text-indigo-400 hover:text-indigo-300 flex items-center gap-1">
+                                                                <SparklesIcon className="h-3 w-3"/> Prompt Library
+                                                            </button>
+                                                        </div>
+                                                        <textarea className="w-full bg-slate-900 border border-slate-800 rounded-lg p-3 text-sm text-white outline-none focus:border-indigo-500 resize-none h-20" placeholder="Add specific details (e.g. Add a leather sectional sofa...)" value={img.userInputs.customPrompt || ''} onChange={(e) => updateCardState(img.id, { userInputs: { ...img.userInputs, customPrompt: e.target.value } })}/>
+                                                        
+                                                        {showPromptLib === img.id && (
+                                                            <div className="mt-2 p-3 bg-slate-900 border border-slate-700 rounded-xl space-y-2 shadow-2xl animate-in fade-in duration-200 z-10">
+                                                                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex justify-between items-center border-b border-slate-800 pb-1">
+                                                                    <span>Prompt Library (Click to Add)</span>
+                                                                    <button onClick={() => setShowPromptLib(null)} className="text-slate-500 hover:text-white font-mono">✕</button>
+                                                                </div>
+                                                                <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto pt-1">
+                                                                    {PROMPT_LIBRARY.map((promptText, pIdx) => (
+                                                                        <button 
+                                                                            key={pIdx} 
+                                                                            onClick={() => addPromptFromLib(img.id, promptText)}
+                                                                            className="text-[10px] font-bold bg-slate-800 hover:bg-indigo-600 text-slate-300 hover:text-white px-2.5 py-1 rounded-lg border border-slate-700 transition-colors text-left"
+                                                                        >
+                                                                            + {promptText}
+                                                                        </button>
+                                                                    ))}
+                                                                </div>
+                                                            </div>
+                                                        )}
+                                                    </div>
                                                     <button onClick={() => handleEnterAdvancedMode(img.id)} className="w-full mb-4 py-3 rounded-xl border border-slate-800 bg-slate-900/50 hover:bg-slate-900 hover:border-slate-600 text-slate-400 hover:text-indigo-300 font-bold text-xs uppercase tracking-wide flex items-center justify-center gap-2 transition-all group"><PencilSquareIcon className="h-4 w-4 group-hover:scale-110 transition-transform"/> Advanced AI Designer</button>
                                                     <div className="flex gap-3 pt-2 border-t border-slate-900 mt-auto">
                                                         <button onClick={() => handleStage(img.id, 'DECLUTTER')} disabled={img.status === ProcessingStatus.RENDERING} className="flex-1 py-3 bg-rose-500/5 hover:bg-rose-500/10 border border-rose-900/30 hover:border-rose-500/30 text-rose-400 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all disabled:opacity-50"><NoSymbolIcon className="h-4 w-4"/> Declutter</button>
